@@ -9,6 +9,7 @@ from pathlib import Path
 from gann.celestial import get_celestial_snapshot
 from gann.chart import plot_moon_chart
 from gann.correlation import analyze, format_report
+from gann.eclipses import get_eclipse_events, get_next_eclipse
 from gann.gann import compute_gann_angles, square_of_nine_levels
 from gann.market import fetch_ohlcv
 from gann.moon import get_moon_events, get_moon_snapshot
@@ -43,6 +44,23 @@ def cmd_celestial(args: argparse.Namespace) -> None:
             print(f"  {a.planet_a}-{a.planet_b}  {a.aspect.value}  ({a.angle}°, orb {a.orb}°)")
 
 
+def cmd_eclipse(args: argparse.Namespace) -> None:
+    if args.next:
+        nxt = get_next_eclipse(major_only=args.major)
+        if nxt:
+            print(f"Next eclipse: {nxt.date}  {nxt.label}  (magnitude {nxt.magnitude})")
+        else:
+            print("No upcoming eclipse found.")
+        return
+
+    start = _parse_date(args.start) if args.start else date.today().replace(month=1, day=1)
+    end = _parse_date(args.end) if args.end else date.today().replace(month=12, day=31)
+    events = get_eclipse_events(start, end, major_only=args.major, include_partial=not args.major)
+    for event in events:
+        tag = "MAJOR" if event.is_major else "minor"
+        print(f"{event.date}  [{tag}]  {event.label}  ({event.kind.value}, mag {event.magnitude})")
+
+
 def cmd_analyze(args: argparse.Namespace) -> None:
     report = analyze(
         symbol=args.symbol,
@@ -51,6 +69,7 @@ def cmd_analyze(args: argparse.Namespace) -> None:
         period=args.period,
         lookback=args.lookback,
         moon_tolerance=args.tolerance,
+        eclipse_tolerance=args.eclipse_tolerance,
         gann_pivot=_parse_date(args.pivot) if args.pivot else None,
     )
     print(format_report(report))
@@ -63,6 +82,7 @@ def cmd_analyze(args: argparse.Namespace) -> None:
         )
         swings = detect_swings(df, lookback=args.lookback)
         moon_events = get_moon_events(report.start, report.end)
+        eclipse_events = get_eclipse_events(report.start, report.end)
 
         gann_lines = None
         if args.pivot and swings:
@@ -75,6 +95,7 @@ def cmd_analyze(args: argparse.Namespace) -> None:
             df,
             symbol=args.symbol,
             moon_events=moon_events,
+            eclipse_events=eclipse_events,
             swings=swings,
             gann_lines=gann_lines,
             output=output,
@@ -106,6 +127,13 @@ def main() -> None:
     celestial_parser.add_argument("--date", help="Date YYYY-MM-DD (default: today)")
     celestial_parser.set_defaults(func=cmd_celestial)
 
+    eclipse_parser = sub.add_parser("eclipse", help="Show solar and lunar eclipses")
+    eclipse_parser.add_argument("--start", help="Start date YYYY-MM-DD")
+    eclipse_parser.add_argument("--end", help="End date YYYY-MM-DD")
+    eclipse_parser.add_argument("--next", action="store_true", help="Show next upcoming eclipse")
+    eclipse_parser.add_argument("--major", action="store_true", help="Major eclipses only (total/annular)")
+    eclipse_parser.set_defaults(func=cmd_eclipse)
+
     analyze_parser = sub.add_parser("analyze", help="Analyze symbol for moon/Gann correlations")
     analyze_parser.add_argument("symbol", help="Ticker symbol (e.g. NQ, AAPL, BTC)")
     analyze_parser.add_argument("--period", default="6mo", help="Data period (default: 6mo)")
@@ -113,6 +141,7 @@ def main() -> None:
     analyze_parser.add_argument("--end", help="End date YYYY-MM-DD")
     analyze_parser.add_argument("--lookback", type=int, default=5, help="Swing detection lookback")
     analyze_parser.add_argument("--tolerance", type=int, default=2, help="Moon alignment tolerance in days")
+    analyze_parser.add_argument("--eclipse-tolerance", type=int, default=3, help="Eclipse alignment tolerance in days")
     analyze_parser.add_argument("--pivot", help="Gann cycle pivot date YYYY-MM-DD")
     analyze_parser.add_argument("--chart", action="store_true", help="Generate chart PNG")
     analyze_parser.add_argument("--output", help="Chart output path")

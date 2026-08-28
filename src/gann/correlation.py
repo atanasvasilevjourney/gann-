@@ -8,6 +8,7 @@ from datetime import date, timedelta
 import pandas as pd
 
 from gann.celestial import CelestialAspect, detect_aspects, get_planet_positions
+from gann.eclipses import EclipseEvent, get_eclipse_events
 from gann.gann import GannTimeCycle, compute_time_cycles, find_cycle_hits
 from gann.market import fetch_ohlcv
 from gann.moon import MoonEvent, MoonPhase, get_moon_events, get_moon_snapshot
@@ -23,12 +24,21 @@ class MoonSwingAlignment:
 
 
 @dataclass(frozen=True)
+class EclipseSwingAlignment:
+    swing: SwingPoint
+    eclipse: EclipseEvent
+    days_apart: int
+    interpretation: str
+
+
+@dataclass(frozen=True)
 class CorrelationReport:
     symbol: str
     start: date
     end: date
     total_swings: int
     moon_alignments: list[MoonSwingAlignment]
+    eclipse_alignments: list[EclipseSwingAlignment]
     gann_hits: list[tuple]
     celestial_aspects_at_swings: list[tuple[SwingPoint, list[CelestialAspect]]]
     stats: dict
@@ -77,6 +87,73 @@ def find_moon_swing_alignments(
     return sorted(alignments, key=lambda a: a.swing.date)
 
 
+ECLIPSE_INTERPRETATIONS = {
+    ("solar", "total", "low"): "Major Solar Eclipse at swing LOW — powerful reversal signal in Gann astrology",
+    ("solar", "total", "high"): "Major Solar Eclipse at swing HIGH — trend exhaustion / major top signal",
+    ("solar", "annular", "low"): "Annular Solar Eclipse at swing LOW — significant turning point",
+    ("solar", "annular", "high"): "Annular Solar Eclipse at swing HIGH — distribution warning",
+    ("lunar", "total", "low"): "Major Lunar Eclipse at swing LOW — emotional capitulation bottom",
+    ("lunar", "total", "high"): "Major Lunar Eclipse at swing HIGH — climax top before reversal",
+}
+
+
+def _interpret_eclipse(eclipse: EclipseEvent, swing_kind: str) -> str:
+    key = (eclipse.kind.value, eclipse.eclipse_type.value, swing_kind)
+    return ECLIPSE_INTERPRETATIONS.get(
+        key,
+        f"{eclipse.label} near swing {swing_kind.upper()}",
+    )
+
+
+def find_eclipse_swing_alignments(
+    swings: list[SwingPoint],
+    eclipses: list[EclipseEvent],
+    tolerance_days: int = 3,
+) -> list[EclipseSwingAlignment]:
+    """Find swing points that align with eclipse dates within tolerance."""
+    alignments: list[EclipseSwingAlignment] = []
+
+    for swing in swings:
+        for eclipse in eclipses:
+            days_apart = abs((swing.date - eclipse.date).days)
+            if days_apart <= tolerance_days:
+                alignments.append(
+                    EclipseSwingAlignment(
+                        swing=swing,
+                        eclipse=eclipse,
+                        days_apart=days_apart,
+                        interpretation=_interpret_eclipse(eclipse, swing.kind),
+                    )
+                )
+
+    return sorted(alignments, key=lambda a: a.swing.date)
+
+
+def compute_eclipse_correlation_stats(
+    swings: list[SwingPoint],
+    alignments: list[EclipseSwingAlignment],
+) -> dict:
+    """Compute statistics on eclipse-swing correlations."""
+    highs = [s for s in swings if s.kind == "high"]
+    lows = [s for s in swings if s.kind == "low"]
+
+    def _pct(matched: list, total: list) -> float:
+        return round(len(matched) / len(total) * 100, 1) if total else 0.0
+
+    solar_at_low = [a for a in alignments if a.eclipse.kind.value == "solar" and a.swing.kind == "low"]
+    solar_at_high = [a for a in alignments if a.eclipse.kind.value == "solar" and a.swing.kind == "high"]
+    major_at_low = [a for a in alignments if a.eclipse.is_major and a.swing.kind == "low"]
+    major_at_high = [a for a in alignments if a.eclipse.is_major and a.swing.kind == "high"]
+
+    return {
+        "total_eclipse_alignments": len(alignments),
+        "solar_eclipse_at_low_pct": _pct(solar_at_low, lows),
+        "solar_eclipse_at_high_pct": _pct(solar_at_high, highs),
+        "major_eclipse_at_low_pct": _pct(major_at_low, lows),
+        "major_eclipse_at_high_pct": _pct(major_at_high, highs),
+    }
+
+
 def compute_moon_correlation_stats(
     swings: list[SwingPoint],
     alignments: list[MoonSwingAlignment],
@@ -113,6 +190,7 @@ def analyze(
     period: str = "6mo",
     lookback: int = 5,
     moon_tolerance: int = 2,
+    eclipse_tolerance: int = 3,
     gann_pivot: date | None = None,
 ) -> CorrelationReport:
     """
@@ -126,7 +204,11 @@ def analyze(
 
     swings = detect_swings(df, lookback=lookback)
     moon_events = get_moon_events(start_date, end_date)
+    eclipse_events = get_eclipse_events(start_date, end_date)
     alignments = find_moon_swing_alignments(swings, moon_events, tolerance_days=moon_tolerance)
+    eclipse_alignments = find_eclipse_swing_alignments(
+        swings, eclipse_events, tolerance_days=eclipse_tolerance
+    )
 
     gann_hits: list[tuple] = []
     if gann_pivot or swings:
@@ -144,6 +226,7 @@ def analyze(
             aspect_hits.append((swing, tight))
 
     stats = compute_moon_correlation_stats(swings, alignments)
+    stats.update(compute_eclipse_correlation_stats(swings, eclipse_alignments))
 
     return CorrelationReport(
         symbol=symbol,
@@ -151,6 +234,7 @@ def analyze(
         end=end_date,
         total_swings=len(swings),
         moon_alignments=alignments,
+        eclipse_alignments=eclipse_alignments,
         gann_hits=gann_hits,
         celestial_aspects_at_swings=aspect_hits,
         stats=stats,
@@ -169,6 +253,11 @@ def format_report(report: CorrelationReport) -> str:
         f"  New Moon at swing highs:  {report.stats['new_moon_at_high_pct']}% of highs",
         f"  Overall alignment rate:   {report.stats['alignment_rate_pct']}% of swings",
         "",
+        "--- Eclipse Correlation Stats ---",
+        f"  Solar eclipse at swing lows:  {report.stats.get('solar_eclipse_at_low_pct', 0)}% of lows",
+        f"  Solar eclipse at swing highs: {report.stats.get('solar_eclipse_at_high_pct', 0)}% of highs",
+        f"  Major eclipse at swing lows:  {report.stats.get('major_eclipse_at_low_pct', 0)}% of lows",
+        "",
         "--- Moon-Swing Alignments ---",
     ]
 
@@ -179,6 +268,16 @@ def format_report(report: CorrelationReport) -> str:
             lines.append(
                 f"  {a.swing.date}  {a.swing.kind.upper():4s} @ {a.swing.price:,.2f}  "
                 f"{a.moon_event.symbol} {a.moon_event.label} (±{a.days_apart}d)  — {a.interpretation}"
+            )
+
+    lines.extend(["", "--- Eclipse-Swing Alignments ---"])
+    if not report.eclipse_alignments:
+        lines.append("  No eclipse alignments found within tolerance.")
+    else:
+        for a in report.eclipse_alignments:
+            lines.append(
+                f"  {a.swing.date}  {a.swing.kind.upper():4s} @ {a.swing.price:,.2f}  "
+                f"{a.eclipse.label} (±{a.days_apart}d)  — {a.interpretation}"
             )
 
     if report.gann_hits:

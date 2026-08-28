@@ -11,6 +11,7 @@ import matplotlib.patches as mpatches
 import pandas as pd
 from matplotlib.lines import Line2D
 
+from gann.eclipses import EclipseEvent, get_eclipse_events
 from gann.gann import GannAngleLine, compute_gann_angles
 from gann.moon import MoonEvent, MoonPhase, get_moon_events
 from gann.swings import SwingPoint, detect_swings
@@ -28,6 +29,12 @@ PHASE_SHORT = {
     MoonPhase.FULL: "FM",
     MoonPhase.FIRST_QUARTER: "1Q",
     MoonPhase.LAST_QUARTER: "3Q",
+}
+
+
+ECLIPSE_COLORS = {
+    "solar": "#f39c12",
+    "lunar": "#8e44ad",
 }
 
 
@@ -54,6 +61,7 @@ def plot_moon_chart(
     df: pd.DataFrame,
     symbol: str,
     moon_events: list[MoonEvent] | None = None,
+    eclipse_events: list[EclipseEvent] | None = None,
     swings: list[SwingPoint] | None = None,
     gann_lines: list[GannAngleLine] | None = None,
     title: str | None = None,
@@ -75,6 +83,7 @@ def plot_moon_chart(
     start = df.index[0].date()
     end = df.index[-1].date()
     moon_events = moon_events or get_moon_events(start, end)
+    eclipse_events = eclipse_events if eclipse_events is not None else get_eclipse_events(start, end)
     swings = swings or detect_swings(df)
 
     swing_by_date = {s.date: s for s in swings}
@@ -109,6 +118,45 @@ def plot_moon_chart(
         else:
             ax.axvline(x=x, color=color, alpha=0.3, linestyle="--", linewidth=1)
 
+    for eclipse in eclipse_events:
+        if eclipse.date not in date_map:
+            continue
+
+        x = date_map[eclipse.date]
+        color = ECLIPSE_COLORS.get(eclipse.kind.value, "#f39c12")
+        nearby_swing = swing_by_date.get(eclipse.date)
+
+        if not nearby_swing:
+            for swing in swings:
+                if abs((swing.date - eclipse.date).days) <= 3:
+                    nearby_swing = swing
+                    break
+
+        if nearby_swing:
+            y = nearby_swing.price
+            marker = "v" if nearby_swing.kind == "high" else "^"
+            ax.plot(x, y, marker=marker, markersize=14, color=color, zorder=6, markeredgecolor="white", markeredgewidth=1)
+            offset = y_range * 0.06 * (1 if nearby_swing.kind == "low" else -1)
+            ax.annotate(
+                eclipse.label,
+                (x, y + offset),
+                ha="center",
+                fontsize=9,
+                fontweight="bold",
+                color=color,
+                bbox=dict(boxstyle="round,pad=0.3", facecolor="white", edgecolor=color, alpha=0.9),
+            )
+        else:
+            ax.axvline(x=x, color=color, alpha=0.5, linestyle="-", linewidth=1.5)
+            ax.annotate(
+                eclipse.label,
+                (x, y_min + y_range * 0.02),
+                ha="center",
+                fontsize=8,
+                color=color,
+                rotation=90,
+            )
+
     if gann_lines:
         for line in gann_lines:
             line_dates = mdates.date2num([d for d in line.dates])
@@ -123,6 +171,7 @@ def plot_moon_chart(
     legend_elements = [
         Line2D([0], [0], marker="^", color="w", markerfacecolor="#2ecc71", markersize=10, label="Full Moon at Low"),
         Line2D([0], [0], marker="v", color="w", markerfacecolor="#e74c3c", markersize=10, label="New Moon at High"),
+        Line2D([0], [0], marker="^", color="w", markerfacecolor="#f39c12", markersize=10, label="Solar Eclipse"),
         Line2D([0], [0], color="#00bcd4", linewidth=2, label="Bullish"),
         Line2D([0], [0], color="#212121", linewidth=2, label="Bearish"),
     ]

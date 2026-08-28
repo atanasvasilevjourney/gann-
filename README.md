@@ -7,8 +7,10 @@ Inspired by the observation that major swing highs and lows often align with lun
 ## Features
 
 - **Lunar phase engine** — new moon, full moon, quarters with illumination and symbols
+- **Solar & lunar eclipses** — NASA catalog + algorithmic detection (Major Solar Eclipse labels)
 - **Swing point detection** — identify local highs/lows in OHLCV data
 - **Moon–market correlation** — measure how often swings align with moon phases
+- **Eclipse–market correlation** — detect Major Solar Eclipse at swing lows/tops
 - **Gann time cycles** — 30, 45, 60, 90, 120, 180, 360-day cycle projections from pivots
 - **Gann angles** — 1×1, 1×2, 2×1 fan lines from pivot points
 - **Square of Nine** — harmonic support/resistance levels
@@ -37,8 +39,16 @@ gann moon --start 2026-07-01 --end 2026-09-01
 
 ```bash
 gann analyze NQ --period 6mo
+gann analyze BTC --start 2024-01-01 --end 2024-06-30 --chart
 gann analyze AAPL --start 2026-01-01 --end 2026-08-01 --chart
 gann analyze BTC --period 1y --tolerance 2 --chart --output output/btc_moon.png
+```
+
+### Solar and lunar eclipses
+
+```bash
+gann eclipse --start 2024-01-01 --end 2024-12-31
+gann eclipse --next --major
 ```
 
 ### Planetary positions and aspects
@@ -90,6 +100,7 @@ plot_moon_chart(df, "NASDAQ 100 E-mini", moon_events, swings, output="nq_chart.p
 ```
 src/gann/
 ├── moon.py        # Lunar phase calculations
+├── eclipses.py    # Solar/lunar eclipse detection (NASA catalog)
 ├── gann.py        # Gann time cycles, angles, square of nine
 ├── celestial.py   # Planetary positions and aspects
 ├── market.py      # Yahoo Finance data fetching
@@ -104,9 +115,9 @@ src/gann/
 1. **Fetch** daily OHLCV data for your symbol
 2. **Detect** swing highs and lows using a lookback window
 3. **Calculate** moon phase events (new, full, quarters) for the same period
-4. **Align** swings with moon events within a tolerance (default ±2 days)
-5. **Report** statistics like "Full Moon at swing lows: X% of lows"
-6. **Overlay** moon markers on a candlestick chart
+4. **Align** swings with moon events and eclipses within tolerance
+5. **Report** statistics like "Major Solar Eclipse at swing lows: X% of lows"
+6. **Overlay** moon and eclipse markers on a candlestick chart
 
 ### Gann Time Cycles
 
@@ -131,6 +142,9 @@ Swing points detected: 8
 --- Moon-Swing Alignments ---
   2026-08-01  LOW  @ 27,250.00  🌕 Full Moon (±1d)  — Full Moon at swing LOW
   2026-08-23  HIGH @ 30,350.00  🌑 New Moon (±0d)   — New Moon at swing HIGH
+
+--- Eclipse-Swing Alignments ---
+  2024-04-08  LOW  @ 61,500.00  Major Solar Eclipse (±2d)  — Major Solar Eclipse at swing LOW
 ```
 
 ## Disclaimer
