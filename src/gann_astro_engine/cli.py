@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import typer
@@ -16,9 +16,12 @@ from gann_astro_engine.confluence.scorer import score_range
 from gann_astro_engine.core.pivots import detect_pivots
 from gann_astro_engine.data.market_loader import load_ohlcv
 from gann_astro_engine.scanner import compute_levels, export_scan, scan_symbol
+from gann_astro_engine.astro.ascendant import project_ascendant_milestones
 from gann_astro_engine.astro.aspects import detect_aspects
 from gann_astro_engine.astro.cycles import detect_cycle_events
 from gann_astro_engine.astro.ephemeris import longitude_table
+from gann_astro_engine.astro.vibration import find_vibration_repeats
+from gann_astro_engine.gann.geometry_time import bars_between, map_projections_to_bars, measure_swing
 
 app = typer.Typer(help="W.D. Gann and financial-astrology confluence scanner")
 console = Console()
@@ -190,6 +193,104 @@ def backtest(
     console.print(
         "Interpretation: p-values are reported as-is. A high confluence score is a volatility window, not a guaranteed reversal."
     )
+
+
+@app.command()
+def geometry(
+    delta_bars: float | None = typer.Option(None, help="Swing duration in candles"),
+    delta_price: float | None = typer.Option(None, help="Absolute swing price move"),
+    time_unit: float = typer.Option(20.0, help="Reference time unit in candles"),
+    price_unit: float = typer.Option(100.0, help="Reference price unit in points"),
+    multiples: int = typer.Option(4, help="Number of forward multiples"),
+    symbol: str | None = typer.Option(None, help="Optional symbol to map windows onto bars"),
+    interval: str = typer.Option("4h", help="Bar interval when mapping to a chart"),
+    anchor: str | None = typer.Option(None, help="Swing start timestamp YYYY-MM-DD or YYYY-MM-DDTHH:MM"),
+    swing_end: str | None = typer.Option(None, help="Swing end timestamp, used to count candles"),
+) -> None:
+    """Project geometric time windows from a completed swing. Windows are not trade signals."""
+    df = None
+    if symbol and anchor and swing_end and (delta_bars is None or delta_price is None):
+        start = datetime.fromisoformat(anchor).date()
+        end = datetime.fromisoformat(swing_end).date()
+        df = load_ohlcv(symbol, start=start, end=end + timedelta(days=2), interval=interval)
+        if delta_bars is None:
+            delta_bars = float(bars_between(df, anchor, swing_end))
+        if delta_price is None:
+            raise typer.BadParameter("Provide --delta-price, or pass both swing prices via a later enhancement.")
+
+    if delta_bars is None or delta_price is None:
+        raise typer.BadParameter("Provide --delta-bars and --delta-price.")
+
+    swing = measure_swing(delta_bars, delta_price, time_unit=time_unit, price_unit=price_unit, multiples=multiples)
+    if symbol and anchor:
+        if df is None:
+            start = datetime.fromisoformat(anchor).date()
+            df = load_ohlcv(symbol, start=start, end=date.today(), interval=interval)
+        swing = map_projections_to_bars(swing, df, anchor)
+
+    console.print(
+        f"ΔT={swing.delta_bars:.2f}  ΔP={swing.delta_price:.4f}  "
+        f"Tn={swing.normalized_time:.4f}  Pn={swing.normalized_price:.6f}"
+    )
+    console.print(
+        f"Distance C={swing.distance:.6f}  angle={swing.angle_deg:.2f}°  "
+        f"primary={swing.primary_candles:.2f} candles"
+    )
+    table = Table(title="Geometric time windows — attention points, not entries")
+    table.add_column("Multiple")
+    table.add_column("Candles")
+    table.add_column("Rounded")
+    table.add_column("Chart time")
+    for item in swing.projections:
+        stamp = item.timestamp.isoformat(sep=" ") if item.timestamp else "beyond loaded bars"
+        table.add_row(str(item.multiple), f"{item.candles:.2f}", str(item.rounded_candles), stamp)
+    console.print(table)
+    console.print("A projected window marks when to watch price. Direction still requires confirmation.")
+
+
+@app.command()
+def vibration(
+    body_a: str = typer.Option("Mercury", help="First body"),
+    body_b: str = typer.Option("Pluto", help="Second body"),
+    anchor: str = typer.Option(..., help="Swing date YYYY-MM-DD"),
+    end: str | None = typer.Option(None, help="Search end YYYY-MM-DD"),
+    frame: str = typer.Option("heliocentric", help="heliocentric or geocentric"),
+    orb: float = typer.Option(0.5, help="Repeat orb in degrees"),
+) -> None:
+    """Find later dates when a swing's planetary separation repeats."""
+    anchor_date = _parse_date(anchor)
+    end_date = _parse_date(end) if end else date(anchor_date.year + 1, anchor_date.month, anchor_date.day)
+    target, hits = find_vibration_repeats(
+        body_a, body_b, anchor_date, end=end_date, frame=frame, orb=orb
+    )
+    console.print(f"{frame} {body_a}-{body_b} separation at {anchor_date}: {target:.2f}°")
+    table = Table(title="Planetary vibration repeats")
+    table.add_column("Date")
+    table.add_column("Separation")
+    table.add_column("Orb")
+    for hit in hits:
+        table.add_row(hit.date.isoformat(), f"{hit.separation:.2f}°", f"{hit.orb:.2f}°")
+    console.print(table)
+    console.print("A repeated angle is a time window. Wait for price confirmation.")
+
+
+@app.command()
+def ascendant(
+    when: str = typer.Option(..., help="Reference timestamp YYYY-MM-DDTHH:MM in UTC"),
+    latitude: float = typer.Option(..., help="Geographic latitude"),
+    longitude: float = typer.Option(..., help="Geographic longitude, east positive"),
+) -> None:
+    """Project 0/45/90/180/270/360° ascendant milestones from a reference time."""
+    reference = datetime.fromisoformat(when)
+    marks = project_ascendant_milestones(reference, latitude, longitude)
+    table = Table(title="Ascendant milestones")
+    table.add_column("Degrees")
+    table.add_column("UTC time")
+    table.add_column("Ascendant")
+    for mark in marks:
+        table.add_row(f"{mark.degrees_from_reference:.0f}°", mark.timestamp.isoformat(), f"{mark.ascendant:.2f}°")
+    console.print(table)
+    console.print("Ascendant times are observation windows. They do not dictate direction.")
 
 
 if __name__ == "__main__":
