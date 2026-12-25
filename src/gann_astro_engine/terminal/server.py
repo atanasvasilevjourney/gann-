@@ -11,6 +11,12 @@ from urllib.parse import parse_qs, urlparse
 from gann_astro_engine.terminal.data import manual_payload, natal_payload, sky_payload, timing_payload
 
 STATIC = Path(__file__).parent / "static"
+CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".svg": "image/svg+xml",
+}
 
 
 class TerminalHandler(BaseHTTPRequestHandler):
@@ -22,15 +28,29 @@ class TerminalHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
+
+    def _static(self, path: str) -> Path | None:
+        name = "index.html" if path in {"/", "/index.html"} else path.lstrip("/")
+        if not name or ".." in name or name.startswith("/"):
+            return None
+        candidate = (STATIC / name).resolve()
+        try:
+            candidate.relative_to(STATIC.resolve())
+        except ValueError:
+            return None
+        if candidate.is_file() and candidate.suffix in CONTENT_TYPES:
+            return candidate
+        return None
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         query = parse_qs(parsed.query)
-        if parsed.path in {"/", "/index.html"}:
-            html = (STATIC / "index.html").read_bytes()
-            self._send(html, "text/html; charset=utf-8")
+        static = self._static(parsed.path)
+        if static is not None:
+            self._send(static.read_bytes(), CONTENT_TYPES[static.suffix])
             return
         day = date.fromisoformat(query.get("date", [date.today().isoformat()])[0])
         if parsed.path == "/api/sky":
