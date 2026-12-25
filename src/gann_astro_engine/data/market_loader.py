@@ -34,6 +34,8 @@ YFINANCE_ALIASES = {
     "USDCAD": "USDCAD=X",
     "USDJPY": "USDJPY=X",
     "DXY": "DX-Y.NYB",
+    "VIX": "^VIX",
+    "TLT": "TLT",
 }
 
 CCXT_SYMBOLS = {"BTC/USDT", "ETH/USDT", "BTC/USD"}

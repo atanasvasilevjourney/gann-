@@ -31,6 +31,9 @@ This is a research tool. It is not investment advice.
 - Hourly Moon conjunction and Moon-Mars scans, so same-day hits are not missed
 - Degree-price modes: block, harmonic, and points-per-degree, plus a calibration helper
 - Event studies for confluence, conjunction clusters, and Moon-Mars windows
+- SMA 10/20/50/100/200/325 slope count, MACD cross, and 200-day regime
+- Daily through yearly floor pivots, including half-year levels
+- Weekday returns and geocentric planet-sign returns split by bull/bear regime
 
 ## Install
 
@@ -58,6 +61,10 @@ gann-astro degree-price --reference 7300 --when 2026-11-05 --mode block
 gann-astro calibrate --price 40080 --longitude 119.52
 gann-astro alerts --symbols US100,US500,GOLD,EURUSD,AUDUSD --interval 15m
 gann-astro backtest --symbol SPY --years 3 --method moon-mars
+gann-astro technical --symbol SPY
+gann-astro pivots --symbol SPY
+gann-astro weekdays --symbol SPY
+gann-astro planet-signs --symbol SPY --planet Mars --regime bull
 ```
 
 `scan` writes `reports/confluence_calendar_2027.csv` and `reports/levels.json`.

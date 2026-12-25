@@ -25,6 +25,10 @@ from gann_astro_engine.astro.cycles import detect_cycle_events
 from gann_astro_engine.astro.ephemeris import longitude_table
 from gann_astro_engine.astro.vibration import find_vibration_repeats
 from gann_astro_engine.gann.geometry_time import bars_between, map_projections_to_bars, measure_swing
+from gann_astro_engine.stats.planet_signs import current_planet_sign, planet_sign_returns
+from gann_astro_engine.stats.weekday import weekday_statistics
+from gann_astro_engine.technical.calendar_pivots import calendar_pivots
+from gann_astro_engine.technical.trend import snapshot_trend
 
 app = typer.Typer(help="W.D. Gann and financial-astrology confluence scanner")
 console = Console()
@@ -411,6 +415,110 @@ def alerts(
     console.print(table)
     console.print(f"Wrote {path}")
     console.print("Educational only. A window is not a trade until price confirms.")
+
+
+@app.command()
+def technical(
+    symbol: str = typer.Option("SPY", help="Symbol"),
+    interval: str = typer.Option("1d", help="Bar interval"),
+    lookback_days: int = typer.Option(500, help="History window"),
+) -> None:
+    """Show SMA slope count, MACD cross, and 200-day regime."""
+    end = date.today()
+    start = end - timedelta(days=lookback_days)
+    df = load_ohlcv(symbol, start=start, end=end, interval=interval)
+    snap = snapshot_trend(df)
+    console.print(
+        f"{symbol} close {snap.close:.4f}  regime {snap.regime}  "
+        f"MAs up {snap.slopes_up}/6  down {snap.slopes_down}/6"
+    )
+    console.print(
+        f"MACD {snap.macd:.4f}  signal {snap.macd_signal:.4f}  "
+        f"hist {snap.macd_hist:.4f}  cross {snap.macd_cross}"
+    )
+    console.print(
+        "Above SMA200" if snap.above_sma200 else "At or below SMA200",
+        "— technical context only, not a trade signal.",
+    )
+
+
+@app.command()
+def pivots(
+    symbol: str = typer.Option("SPY", help="Symbol"),
+    as_of: str | None = typer.Option(None, help="Date YYYY-MM-DD"),
+) -> None:
+    """Show daily through yearly floor pivots, including half-year levels."""
+    day = _parse_date(as_of) if as_of else date.today()
+    df = load_ohlcv(symbol, start=date(day.year - 2, 1, 1), end=day, interval="1d")
+    levels = calendar_pivots(df, as_of=day)
+    table = Table(title=f"{symbol} calendar pivots as of {day}")
+    table.add_column("Period")
+    table.add_column("S2")
+    table.add_column("S1")
+    table.add_column("Pivot")
+    table.add_column("R1")
+    table.add_column("R2")
+    for item in levels:
+        table.add_row(
+            item.period,
+            f"{item.s2:.2f}",
+            f"{item.s1:.2f}",
+            f"{item.pivot:.2f}",
+            f"{item.r1:.2f}",
+            f"{item.r2:.2f}",
+        )
+    console.print(table)
+    console.print("Pivot levels stay fixed for the period. A touch is not a reversal by itself.")
+
+
+@app.command()
+def weekdays(
+    symbol: str = typer.Option("SPY", help="Symbol"),
+    years: int = typer.Option(1, help="Lookback years"),
+) -> None:
+    """Show weekday returns and a last-10 strength score."""
+    end = date.today()
+    start = date(end.year - years, end.month, end.day)
+    df = load_ohlcv(symbol, start=start, end=end)
+    table = Table(title=f"{symbol} weekday statistics")
+    table.add_column("Day")
+    table.add_column("N")
+    table.add_column("Avg")
+    table.add_column("Up %")
+    table.add_column("Strength")
+    table.add_column("Last 10")
+    for row in weekday_statistics(df):
+        table.add_row(
+            row.weekday,
+            str(row.count),
+            f"{row.average_return:.4%}",
+            f"{row.frequency_up:.1%}",
+            f"{row.strength:.4%}",
+            f"{row.last_n_strength:.4%}",
+        )
+    console.print(table)
+
+
+@app.command("planet-signs")
+def planet_signs(
+    symbol: str = typer.Option("SPY", help="Symbol"),
+    planet: str = typer.Option("Mars", help="Planet name"),
+    regime: str = typer.Option("bull", help="bull, bear, or all"),
+    years: int = typer.Option(10, help="Lookback years"),
+) -> None:
+    """Average daily return by geocentric sign, optionally split by the 200-day regime."""
+    end = date.today()
+    start = date(end.year - years, end.month, end.day)
+    df = load_ohlcv(symbol, start=start, end=end)
+    table = Table(title=f"{symbol} {planet} sign returns  regime={regime}")
+    table.add_column("Sign")
+    table.add_column("N")
+    table.add_column("Avg return")
+    for row in planet_sign_returns(df, planet=planet, regime=regime):
+        table.add_row(row.sign, str(row.count), f"{row.average_return:.4%}")
+    console.print(table)
+    console.print(f"Current {planet} sign: {current_planet_sign(planet, end)}")
+    console.print("Sign averages are historical descriptions, not forecasts.")
 
 
 if __name__ == "__main__":
