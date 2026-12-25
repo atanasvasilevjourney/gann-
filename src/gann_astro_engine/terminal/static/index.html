@@ -46,6 +46,7 @@
 
   <nav class="tabs" aria-label="Terminal sections">
     <button class="tab active" data-tab="chart" type="button">Natal chart</button>
+    <button class="tab" data-tab="brief" type="button">Cycle brief</button>
     <button class="tab" data-tab="sky" type="button">Sky now</button>
     <button class="tab" data-tab="timing" type="button">Market timing</button>
     <button class="tab" data-tab="manual" type="button">Field manual</button>
@@ -69,6 +70,28 @@
           <p class="profile" id="profile"></p>
           <div class="planet-list" id="natalList"></div>
         </div>
+      </div>
+    </section>
+
+    <section id="panel-brief" class="panel" data-panel="brief">
+      <div class="glass">
+        <div class="section-head">
+          <div>
+            <h2>Cycle brief</h2>
+            <p id="briefNote">A written note for the current sky and for each cycle change.</p>
+          </div>
+          <label class="date-field">Imaging date
+            <input id="briefDate" type="date">
+          </label>
+        </div>
+        <p class="note" id="briefUpdated"></p>
+        <div class="day-strip" id="briefStrip"></div>
+        <article class="brief-now" id="briefNow"></article>
+        <div class="section-head compact">
+          <h2>Each cycle change</h2>
+          <p>Ingress, station, moon phase, lunation, eclipse, and lunar contact.</p>
+        </div>
+        <div class="brief-list" id="briefList"></div>
       </div>
     </section>
 

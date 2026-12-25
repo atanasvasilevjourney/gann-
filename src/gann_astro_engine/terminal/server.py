@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from gann_astro_engine.terminal.brief import brief_payload
 from gann_astro_engine.terminal.data import manual_payload, natal_payload, sky_payload, timing_payload
 
 STATIC = Path(__file__).parent / "static"
@@ -65,6 +66,14 @@ class TerminalHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/manual":
             self._send(manual_payload())
+            return
+        if parsed.path == "/api/brief":
+            try:
+                span = int(query.get("span", ["21"])[0])
+            except ValueError:
+                self.send_error(400, "span must be an integer")
+                return
+            self._send(brief_payload(day, span))
             return
         self.send_error(404)
 

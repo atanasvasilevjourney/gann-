@@ -17,6 +17,7 @@ const SIGN_NAMES = ["Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo", "Libr
 const state = {
   natal: null,
   sky: null,
+  brief: null,
   manual: null,
   highlight: null,
   majorOnly: true,
@@ -279,6 +280,44 @@ function renderTiming(data) {
     </article>`).join("");
 }
 
+function buildStrip(targetId, selected) {
+  const start = new Date(`${selected}T12:00:00`);
+  const mondayOffset = (start.getDay() + 6) % 7;
+  start.setDate(start.getDate() - mondayOffset);
+  const labels = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+  document.getElementById(targetId).innerHTML = labels.map((label, index) => {
+    const day = new Date(start);
+    day.setDate(start.getDate() + index);
+    const iso = localDate(day);
+    return `<button type="button" class="chip ${iso === selected ? "active" : ""}" data-day="${iso}">${label} ${iso.slice(8)}</button>`;
+  }).join("");
+}
+
+function renderBrief(data) {
+  state.brief = data;
+  document.getElementById("briefDate").value = data.date;
+  document.getElementById("briefNote").textContent = data.note;
+  document.getElementById("briefUpdated").textContent = `Window ${data.window_start} to ${data.window_end}. Updated ${data.generated_at.replace("T", " ").replace("+00:00", " UTC")}.`;
+  buildStrip("briefStrip", data.date);
+  const current = data.current;
+  document.getElementById("briefNow").innerHTML = `
+    <p class="eyebrow">${escapeHtml(current.phase)} · Moon in ${escapeHtml(current.moon_sign)}</p>
+    <h3>${escapeHtml(current.title)}</h3>
+    <p>${escapeHtml(current.body)}</p>
+    <small>${escapeHtml(current.watch)}</small>`;
+  document.getElementById("briefList").innerHTML = data.changes.map((item) => `
+    <article class="brief-card ${escapeHtml(item.status)}">
+      <div class="brief-meta">
+        <span>${escapeHtml(item.date)}</span>
+        <span>${escapeHtml(item.label)}</span>
+        <span>${escapeHtml(item.status)}</span>
+      </div>
+      <h3>${escapeHtml(item.title)}</h3>
+      <p>${escapeHtml(item.text || item.body)}</p>
+      <small>${escapeHtml(item.watch)}</small>
+    </article>`).join("") || `<p class="note">No cycle change in this imaging window.</p>`;
+}
+
 function renderManual(manual) {
   state.manual = manual;
   const houses = Object.entries(manual.houses).map(([key, value]) => `<tr><td>${escapeHtml(key)}</td><td>${escapeHtml(value)}</td></tr>`).join("");
@@ -326,16 +365,7 @@ function bindWheel() {
 }
 
 function buildDayStrip(selected) {
-  const start = new Date(`${selected}T12:00:00`);
-  const mondayOffset = (start.getDay() + 6) % 7;
-  start.setDate(start.getDate() - mondayOffset);
-  const labels = ["Mon", "Tue", "Wed", "Thu", "Fri"];
-  document.getElementById("dayStrip").innerHTML = labels.map((label, index) => {
-    const day = new Date(start);
-    day.setDate(start.getDate() + index);
-    const iso = localDate(day);
-    return `<button type="button" class="chip ${iso === selected ? "active" : ""}" data-day="${iso}">${label} ${iso.slice(8)}</button>`;
-  }).join("");
+  buildStrip("dayStrip", selected);
 }
 
 async function loadChart() {
@@ -347,6 +377,19 @@ async function loadTiming(day) {
   document.getElementById("timingDate").value = day;
   buildDayStrip(day);
   renderTiming(await get(`/api/timing?date=${day}`));
+}
+
+async function loadBrief(day) {
+  renderBrief(await get(`/api/brief?date=${day}&span=21`));
+}
+
+async function refreshSkyImage() {
+  const today = localDate();
+  const sky = await get(`/api/sky?date=${today}`);
+  renderSky(sky);
+  if (document.getElementById("briefDate").value === today || !state.brief) {
+    await loadBrief(today);
+  }
 }
 
 function tickClock() {
@@ -388,16 +431,33 @@ async function boot() {
     const chip = event.target.closest("[data-day]");
     if (chip) loadTiming(chip.dataset.day);
   });
+  document.getElementById("briefDate").addEventListener("change", (event) => loadBrief(event.target.value));
+  document.getElementById("briefStrip").addEventListener("click", (event) => {
+    const chip = event.target.closest("[data-day]");
+    if (chip) loadBrief(chip.dataset.day);
+  });
+  document.getElementById("briefList").addEventListener("click", (event) => {
+    const card = event.target.closest(".brief-card");
+    if (card) {
+      const day = card.querySelector(".brief-meta span")?.textContent;
+      if (day) loadBrief(day);
+    }
+  });
   window.addEventListener("resize", () => { if (state.sky) placeOrrery(state.sky); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") refreshSkyImage().catch(() => {});
+  });
+  setInterval(() => { refreshSkyImage().catch(() => {}); }, 5 * 60 * 1000);
 
   const hash = location.hash.replace("#", "");
-  if (["chart", "sky", "timing", "manual"].includes(hash)) showTab(hash);
+  if (["chart", "brief", "sky", "timing", "manual"].includes(hash)) showTab(hash);
 
   const today = localDate();
   document.getElementById("majorOnly").classList.add("on");
   await Promise.all([
     loadChart(),
-    get("/api/sky").then(renderSky),
+    get(`/api/sky?date=${today}`).then(renderSky),
+    loadBrief(today),
     loadTiming(today),
     get("/api/manual").then(renderManual),
   ]);
