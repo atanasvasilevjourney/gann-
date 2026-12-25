@@ -394,6 +394,46 @@ input[type="date"] {
 
 .brief-card.passed { opacity: 0.78; }
 
+.gann-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+  margin-bottom: 16px;
+}
+.gann-form label { color: var(--muted); font-size: 13px; }
+.gann-form input {
+  display: block;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(4, 6, 14, 0.8);
+  color: var(--ink);
+  font: 14px Outfit, sans-serif;
+  color-scheme: dark;
+}
+.gann-table { display: grid; gap: 8px; margin-bottom: 18px; }
+.gann-row {
+  display: grid;
+  grid-template-columns: 90px 90px 70px 1fr;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.gann-row strong { color: var(--gold); }
+
+#priceChart {
+  width: 100%;
+  height: auto;
+  display: block;
+  margin: 8px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: rgba(4, 6, 14, 0.72);
+}
+
 .manual-card { padding: 16px; }
 .manual-card h3 { font-size: 24px; margin-bottom: 8px; }
 .manual-card table { width: 100%; border-collapse: collapse; font-size: 14px; }

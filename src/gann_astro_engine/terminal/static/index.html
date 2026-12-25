@@ -47,6 +47,8 @@
   <nav class="tabs" aria-label="Terminal sections">
     <button class="tab active" data-tab="chart" type="button">Natal chart</button>
     <button class="tab" data-tab="brief" type="button">Cycle brief</button>
+    <button class="tab" data-tab="gann" type="button">Gann</button>
+    <button class="tab" data-tab="markets" type="button">Price charts</button>
     <button class="tab" data-tab="sky" type="button">Sky now</button>
     <button class="tab" data-tab="timing" type="button">Market timing</button>
     <button class="tab" data-tab="manual" type="button">Field manual</button>
@@ -92,6 +94,72 @@
           <p>Ingress, station, moon phase, lunation, eclipse, and lunar contact.</p>
         </div>
         <div class="brief-list" id="briefList"></div>
+      </div>
+    </section>
+
+    <section id="panel-gann" class="panel" data-panel="gann">
+      <div class="glass">
+        <div class="section-head">
+          <div>
+            <h2>Gann geometry</h2>
+            <p id="gannNote">Square of Nine, time cycles, and projections, marked against astro cycle changes.</p>
+          </div>
+        </div>
+        <form class="gann-form" id="gannForm">
+          <label>Symbol
+            <input id="gannSymbol" name="symbol" value="SPY" maxlength="12">
+          </label>
+          <label>Imaging date
+            <input id="gannDate" type="date">
+          </label>
+          <label>Anchor date
+            <input id="gannAnchorDate" type="date">
+          </label>
+          <label>Anchor price
+            <input id="gannAnchorPrice" type="number" step="any" min="0">
+          </label>
+          <button class="chip" type="submit">Project</button>
+        </form>
+        <article class="brief-now" id="gannNow"></article>
+        <div class="section-head compact">
+          <h2>Square of Nine</h2>
+          <p>Price ladder from the anchor. Cardinal and diagonal angles are the stronger map.</p>
+        </div>
+        <div class="gann-table" id="gannSquare"></div>
+        <div class="section-head compact">
+          <h2>Gann cycles and projections</h2>
+          <p>Natural cycles, Master 144, Square of Nine time, and the last swing geometry.</p>
+        </div>
+        <div class="brief-list" id="gannCycles"></div>
+        <div class="section-head compact">
+          <h2>Combined windows</h2>
+          <p>A Gann date that sits within one day of an astro cycle change.</p>
+        </div>
+        <div class="brief-list" id="gannCombined"></div>
+      </div>
+    </section>
+
+    <section id="panel-markets" class="panel" data-panel="markets">
+      <div class="glass">
+        <div class="section-head">
+          <div>
+            <h2>Price charts</h2>
+            <p id="marketNote">Indices, Commodities, FX, and Crypto with Square of Nine, fans, cycles, and projections.</p>
+          </div>
+          <label class="date-field">Chart date
+            <input id="marketDate" type="date">
+          </label>
+        </div>
+        <div class="day-strip" id="marketGroups"></div>
+        <div class="day-strip" id="marketSymbols"></div>
+        <canvas id="priceChart" width="1100" height="460" aria-label="Market chart with Gann overlays"></canvas>
+        <p class="note" id="marketLegend">Square of Nine levels, Gann fan, box, moon and eclipse marks, degree-price, and geometric projection dates.</p>
+        <div class="section-head compact">
+          <h2 id="marketTitle">Chart readout</h2>
+          <p>Price map and timing windows for the selected market.</p>
+        </div>
+        <div class="gann-table" id="marketSquare"></div>
+        <div class="brief-list" id="marketWindows"></div>
       </div>
     </section>
 
