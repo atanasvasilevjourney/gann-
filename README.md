@@ -19,6 +19,8 @@ This is a research tool. It is not investment advice.
 - Planetary price lines `P = S · (λ + 360k)` and composite averages
 - Confluence score 0–100 and a separate price-confirmation flag
 - Event study of forward 3/5/10-day realized volatility versus a random baseline
+- Interactive Plotly charts with fans, boxes, Square of Nine, planetary lines, moon/eclipse markers, and confluence scores
+- Daily, weekly, and 4H/1H bar intervals
 
 ## Install
 
@@ -32,7 +34,10 @@ The first ephemeris call downloads `de440s.bsp` into `.cache/skyfield/`.
 
 ```bash
 gann-astro scan --symbols QQQ,SPY,IWM,BTC/USDT --start 2024-01-01 --forecast-end 2027-12-31
+gann-astro scan --symbols BTC/USDT --interval 4h --start 2026-01-01 --forecast-end 2026-12-31
 gann-astro levels --symbol BTC/USDT --anchor-price 126000 --anchor-date 2025-10-06
+gann-astro chart --symbol SPY --start 2025-01-01 --interval 1d
+gann-astro chart --symbol BTC/USDT --start 2026-01-01 --interval 4h
 gann-astro backtest --symbol SPY --years 10 --threshold 65
 ```
 
@@ -84,6 +89,7 @@ src/gann_astro_engine/
   confluence/    scorer and regime filter
   data/          yfinance + ccxt loader
   backtest/      event study
+  chart.py       Plotly overlay charts
   cli.py
 tests/
 ```

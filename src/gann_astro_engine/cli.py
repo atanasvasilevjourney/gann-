@@ -10,6 +10,7 @@ from rich.console import Console
 from rich.table import Table
 
 from gann_astro_engine.backtest.event_study import run_event_study
+from gann_astro_engine.chart import build_chart, write_chart
 from gann_astro_engine.config import load_config
 from gann_astro_engine.confluence.scorer import score_range
 from gann_astro_engine.core.pivots import detect_pivots
@@ -33,6 +34,7 @@ def scan(
     start: str = typer.Option("2024-01-01", help="History start YYYY-MM-DD"),
     forecast_end: str = typer.Option("2027-12-31", help="Forecast end YYYY-MM-DD"),
     min_score: int = typer.Option(50, help="Minimum score to print"),
+    interval: str = typer.Option("1d", help="Bar interval: 1d, 1wk, 4h, 1h"),
     reports_dir: Path = typer.Option(Path("reports"), help="Output directory"),
 ) -> None:
     """Scan symbols and project 2026-2027 confluence windows."""
@@ -42,8 +44,8 @@ def scan(
     pivots_by_symbol = {}
 
     for symbol in [item.strip() for item in symbols.split(",") if item.strip()]:
-        console.print(f"[bold]Scanning {symbol}[/bold] ...")
-        _, pivots, events = scan_symbol(symbol, start_date, end_date)
+        console.print(f"[bold]Scanning {symbol}[/bold] ({interval}) ...")
+        _, pivots, events = scan_symbol(symbol, start_date, end_date, interval=interval)
         pivots_by_symbol[symbol] = pivots
         all_events.extend(events)
 
@@ -115,6 +117,26 @@ def levels(
     for line in payload["planetary_price_lines"][:20]:
         planets.add_row(line["body"], str(line["harmonic"]), f"{line['price']:.4f}")
     console.print(planets)
+
+
+@app.command()
+def chart(
+    symbol: str = typer.Option("SPY", help="Symbol"),
+    start: str = typer.Option("2025-01-01", help="History start YYYY-MM-DD"),
+    end: str | None = typer.Option(None, help="History end YYYY-MM-DD"),
+    interval: str = typer.Option("1d", help="Bar interval: 1d, 1wk, 4h, 1h"),
+    threshold: int = typer.Option(65, help="Confluence marker threshold"),
+    output: Path | None = typer.Option(None, help="HTML output path"),
+) -> None:
+    """Render an interactive candlestick chart with Gann and planetary overlays."""
+    start_date = _parse_date(start)
+    end_date = _parse_date(end) if end else date.today()
+    df, pivots, events = scan_symbol(symbol, start_date, end_date, interval=interval)
+    fig = build_chart(symbol, df, pivots=pivots, events=events, score_threshold=threshold)
+    path = output or Path(f"reports/{symbol.replace('/', '_')}_{interval}_gann_chart.html")
+    write_chart(fig, path)
+    console.print(f"Wrote {path}")
+    console.print(f"Bars: {len(df)}  pivots: {len(pivots)}  scored days: {len(events)}")
 
 
 @app.command()

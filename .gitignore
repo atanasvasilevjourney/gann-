@@ -19,6 +19,8 @@ de421.bsp
 de440s.bsp
 reports/*.csv
 reports/*.json
+reports/*.html
+reports/*.png
 !reports/.gitkeep
 .pytest_cache/
 .mypy_cache/

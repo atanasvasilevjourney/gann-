@@ -24,6 +24,34 @@ YFINANCE_ALIASES = {
 
 CCXT_SYMBOLS = {"BTC/USDT", "ETH/USDT", "BTC/USD"}
 
+INTERVAL_ALIASES = {
+    "1d": "1d",
+    "1D": "1d",
+    "daily": "1d",
+    "1wk": "1wk",
+    "1w": "1wk",
+    "weekly": "1wk",
+    "4h": "4h",
+    "4H": "4h",
+    "1h": "1h",
+    "1H": "1h",
+}
+
+
+def normalize_interval(interval: str) -> str:
+    key = interval.strip()
+    if key not in INTERVAL_ALIASES:
+        raise ValueError(f"Unsupported interval '{interval}'. Use 1d, 1wk, 4h, or 1h.")
+    return INTERVAL_ALIASES[key]
+
+
+def resample_ohlcv(df: pd.DataFrame, rule: str) -> pd.DataFrame:
+    agg = {"Open": "first", "High": "max", "Low": "min", "Close": "last"}
+    if "Volume" in df.columns:
+        agg["Volume"] = "sum"
+    out = df.resample(rule).agg(agg).dropna(subset=["Open", "High", "Low", "Close"])
+    return out
+
 
 def _normalize_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty:
@@ -60,7 +88,7 @@ def _load_yfinance(ticker: str, start: date | None, end: date | None, interval: 
 def _load_ccxt(symbol: str, start: date | None, end: date | None, interval: str) -> pd.DataFrame:
     import ccxt
 
-    timeframe = {"1d": "1d", "1D": "1d", "4h": "4h", "4H": "4h", "1h": "1h"}.get(interval, "1d")
+    timeframe = {"1d": "1d", "1wk": "1w", "4h": "4h", "1h": "1h"}.get(interval, "1d")
     exchange = ccxt.binance({"enableRateLimit": True})
     since_dt = datetime.combine(start or (date.today() - timedelta(days=365 * 5)), datetime.min.time(), tzinfo=timezone.utc)
     since = int(since_dt.timestamp() * 1000)
@@ -97,16 +125,25 @@ def load_ohlcv(
     end: date | None = None,
     interval: str = "1d",
 ) -> pd.DataFrame:
-    """Load daily or 4H OHLCV for equities, futures, or crypto pairs."""
+    """Load daily, weekly, or intraday OHLCV for equities, futures, or crypto pairs."""
+    interval = normalize_interval(interval)
     key = symbol.strip()
     upper = key.upper()
+
+    def _yahoo(ticker: str) -> pd.DataFrame:
+        # Yahoo has no native 4h bars; build them from 1h data.
+        if interval == "4h":
+            hourly = _load_yfinance(ticker, start, end, "1h")
+            return resample_ohlcv(hourly, "4h")
+        yahoo_interval = "1wk" if interval == "1wk" else interval
+        return _load_yfinance(ticker, start, end, yahoo_interval)
+
     if key in CCXT_SYMBOLS or "/" in key:
         try:
             return _load_ccxt(key if "/" in key else upper, start, end, interval)
         except Exception:
-            # Fallback to Yahoo BTC-USD if the exchange endpoint is unavailable.
             fallback = "BTC-USD" if "BTC" in upper else upper.replace("/", "-")
-            return _load_yfinance(fallback, start, end, interval)
+            return _yahoo(fallback)
 
     ticker = YFINANCE_ALIASES.get(upper, key)
-    return _load_yfinance(ticker, start, end, interval)
+    return _yahoo(ticker)
