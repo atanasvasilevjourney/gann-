@@ -358,6 +358,42 @@ input[type="date"] {
 .window strong { color: var(--gold); }
 .window { border-left: 3px solid var(--gold); }
 
+.brief-now, .brief-card {
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 16px;
+  padding: 16px 18px;
+}
+
+.brief-now {
+  margin-bottom: 18px;
+  border-color: rgba(231, 201, 138, 0.4);
+  background: linear-gradient(180deg, rgba(231, 201, 138, 0.1), rgba(255, 255, 255, 0.03));
+}
+
+.brief-now h3, .brief-card h3 { font-size: 26px; margin: 6px 0 8px; }
+.brief-now p, .brief-card p { margin: 0 0 8px; line-height: 1.5; }
+.brief-now small, .brief-card small, .brief-meta { color: var(--muted); }
+
+.brief-list { display: grid; gap: 10px; }
+
+.brief-card { cursor: pointer; }
+.brief-card:hover, .brief-card.today {
+  border-color: rgba(231, 201, 138, 0.55);
+  background: var(--gold-soft);
+}
+
+.brief-meta {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.brief-card.passed { opacity: 0.78; }
+
 .manual-card { padding: 16px; }
 .manual-card h3 { font-size: 24px; margin-bottom: 8px; }
 .manual-card table { width: 100%; border-collapse: collapse; font-size: 14px; }

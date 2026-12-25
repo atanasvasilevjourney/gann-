@@ -521,6 +521,53 @@ def planet_signs(
     console.print("Sign averages are historical descriptions, not forecasts.")
 
 
+@app.command("swing-backtest")
+def swing_backtest(
+    symbols: str = typer.Option(
+        "GOLD,US100,SPY,BTC/USDT",
+        help="Comma-separated symbols (GOLD=GC=F, US100=^NDX)",
+    ),
+    years: int = typer.Option(5, help="Lookback years of daily history"),
+    grade: str = typer.Option("A+", help="Signal grade: A+, A, B, or unconfirmed_high"),
+    reports_dir: Path = typer.Option(Path("reports"), help="Output directory"),
+) -> None:
+    """Walk-forward swing backtest with realistic risk, costs, and saved report."""
+    from gann_astro_engine.backtest.report import metrics_row_table, pnl_summary_table, write_report
+    from gann_astro_engine.backtest.signals import SignalGrade
+    from gann_astro_engine.backtest.swing_backtest import DEFAULT_SWING_SYMBOLS, run_multi_market_backtest
+
+    grade_map = {
+        "A+": SignalGrade.A_PLUS,
+        "A": SignalGrade.A,
+        "B": SignalGrade.B,
+        "unconfirmed_high": SignalGrade.UNCONFIRMED_HIGH,
+    }
+    if grade not in grade_map:
+        raise typer.BadParameter("grade must be A+, A, B, or unconfirmed_high")
+
+    end = date.today()
+    start = date(end.year - years, end.month, end.day)
+    chosen = [s.strip() for s in symbols.split(",") if s.strip()] or list(DEFAULT_SWING_SYMBOLS)
+
+    console.print(
+        f"[bold]Swing backtest[/bold] {start} → {end}  grade={grade}  symbols={', '.join(chosen)}"
+    )
+    payload = run_multi_market_backtest(
+        chosen,
+        start,
+        end,
+        grade=grade_map[grade],
+    )
+    json_path, md_path = write_report(payload, reports_dir)
+    console.print(pnl_summary_table(payload["scenarios"]))
+    console.print("")
+    console.print(metrics_row_table(payload["scenarios"]))
+    console.print(f"\nWrote [cyan]{json_path}[/cyan] and [cyan]{md_path}[/cyan]")
+    console.print(
+        "Non-repainting walk-forward scoring; results are hypothetical and not investment advice."
+    )
+
+
 @app.command()
 def terminal(
     host: str = typer.Option("127.0.0.1", help="Bind address"),

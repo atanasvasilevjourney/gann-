@@ -19,6 +19,7 @@ This is a research tool. It is not investment advice.
 - Planetary price lines `P = S · (λ + 360k)` and composite averages
 - Confluence score 0–100 and a separate price-confirmation flag
 - Event study of forward 3/5/10-day realized volatility versus a random baseline
+- Walk-forward swing backtest for A+/A/B setups with fixed-fractional risk, stops, and saved JSON/Markdown reports
 - Interactive Plotly charts with fans, boxes, Square of Nine, planetary lines, moon/eclipse markers, and confluence scores
 - Daily, weekly, and 4H/1H bar intervals
 - Geometric time windows from a normalized swing: `C = √(Tn² + Pn²)`, then `C ×` reference time unit
@@ -34,7 +35,7 @@ This is a research tool. It is not investment advice.
 - SMA 10/20/50/100/200/325 slope count, MACD cross, and 200-day regime
 - Daily through yearly floor pivots, including half-year levels
 - Weekday returns and geocentric planet-sign returns split by bull/bear regime
-- Local terminal with a cosmic chart view, live planet orrery, session timing windows, and field manual
+- Local terminal with a cosmic chart view, live planet orrery, automated cycle briefs, session timing windows, and field manual
 
 ## Install
 
@@ -53,6 +54,7 @@ gann-astro levels --symbol BTC/USDT --anchor-price 126000 --anchor-date 2025-10-
 gann-astro chart --symbol SPY --start 2025-01-01 --interval 1d
 gann-astro chart --symbol BTC/USDT --start 2026-01-01 --interval 4h
 gann-astro backtest --symbol SPY --years 10 --threshold 65
+gann-astro swing-backtest --symbols GOLD,US100,SPY,BTC/USDT --years 5 --grade A+
 gann-astro geometry --delta-bars 38 --delta-price 52.53
 gann-astro geometry --symbol NVDA --interval 1d --anchor 2026-03-30 --delta-bars 38 --delta-price 52.53
 gann-astro vibration --body-a Mercury --body-b Pluto --anchor 2024-12-04 --frame heliocentric
