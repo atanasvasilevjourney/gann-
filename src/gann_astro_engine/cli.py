@@ -16,7 +16,10 @@ from gann_astro_engine.confluence.scorer import score_range
 from gann_astro_engine.core.pivots import detect_pivots
 from gann_astro_engine.data.market_loader import load_ohlcv
 from gann_astro_engine.scanner import compute_levels, export_scan, scan_symbol
+from gann_astro_engine.alerts import DEFAULT_SYMBOLS, build_alerts, write_alerts
 from gann_astro_engine.astro.ascendant import project_ascendant_milestones
+from gann_astro_engine.astro.degree_price import planetary_degree_levels
+from gann_astro_engine.gann.ellipse import build_ellipse, convert_bars
 from gann_astro_engine.astro.aspects import detect_aspects
 from gann_astro_engine.astro.cycles import detect_cycle_events
 from gann_astro_engine.astro.ephemeris import longitude_table
@@ -291,6 +294,78 @@ def ascendant(
         table.add_row(f"{mark.degrees_from_reference:.0f}°", mark.timestamp.isoformat(), f"{mark.ascendant:.2f}°")
     console.print(table)
     console.print("Ascendant times are observation windows. They do not dictate direction.")
+
+
+@app.command()
+def ellipse(
+    major: float = typer.Option(..., help="Major diameter in bars"),
+    minor: float = typer.Option(..., help="Minor diameter in bars"),
+    source_minutes: int = typer.Option(240, help="Source bar length in minutes"),
+    target_minutes: int = typer.Option(15, help="Target bar length for conversion"),
+) -> None:
+    """Project 90/180/270/360° ellipse arc-length windows. Not trade signals."""
+    model = build_ellipse(major, minor)
+    console.print(
+        f"a={model.semi_major:.2f}  b={model.semi_minor:.2f}  "
+        f"c={model.focus:.4f}  e={model.eccentricity:.4f}"
+    )
+    table = Table(title="Ellipse time windows")
+    table.add_column("Angle")
+    table.add_column("Arc bars")
+    table.add_column("Rounded")
+    table.add_column(f"{target_minutes}m bars")
+    for item in model.projections:
+        converted = convert_bars(item.rounded_bars, source_minutes, target_minutes)
+        table.add_row(
+            f"{item.angle_deg:.0f}°",
+            f"{item.arc_bars:.4f}",
+            str(item.rounded_bars),
+            f"{converted:.0f}",
+        )
+    console.print(table)
+    console.print("These windows mark when to watch price. Direction needs confirmation.")
+
+
+@app.command("degree-price")
+def degree_price(
+    reference: float = typer.Option(..., help="Reference swing price"),
+    when: str | None = typer.Option(None, help="Date YYYY-MM-DD"),
+    frame: str = typer.Option("geocentric", help="geocentric or heliocentric"),
+    modulus: float | None = typer.Option(None, help="Price block size; default scales with the reference"),
+) -> None:
+    """Map planetary degrees onto price levels around a reference swing."""
+    day = _parse_date(when) if when else date.today()
+    levels = planetary_degree_levels(day, reference, frame=frame, modulus=modulus)
+    table = Table(title=f"Degree-price levels {day}  ref {reference}")
+    table.add_column("Body")
+    table.add_column("Longitude")
+    table.add_column("Price")
+    for level in levels:
+        table.add_row(level.body, f"{level.longitude:.2f}°", f"{level.price:.4f}")
+    console.print(table)
+
+
+@app.command()
+def alerts(
+    symbols: str = typer.Option(",".join(DEFAULT_SYMBOLS), help="Comma-separated symbols"),
+    interval: str = typer.Option("15m", help="Intraday interval"),
+    horizon_days: int = typer.Option(3, help="Days ahead for conjunction and Moon-Mars windows"),
+    output: Path = typer.Option(Path("reports/alerts.json"), help="Alert JSON path"),
+) -> None:
+    """Scan indices, gold, and FX for upcoming timing windows and level touches."""
+    chosen = tuple(item.strip() for item in symbols.split(",") if item.strip())
+    found = build_alerts(symbols=chosen, interval=interval, horizon_days=horizon_days)
+    path = write_alerts(found, output)
+    table = Table(title="Timing alerts — watch windows, not entries")
+    table.add_column("When")
+    table.add_column("Symbol")
+    table.add_column("Kind")
+    table.add_column("Detail")
+    for item in found[:40]:
+        table.add_row(item.when, item.symbol, item.kind, item.message)
+    console.print(table)
+    console.print(f"Wrote {path}")
+    console.print("Educational only. A window is not a trade until price confirms.")
 
 
 if __name__ == "__main__":

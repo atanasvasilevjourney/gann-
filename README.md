@@ -24,6 +24,10 @@ This is a research tool. It is not investment advice.
 - Geometric time windows from a normalized swing: `C = √(Tn² + Pn²)`, then `C ×` reference time unit
 - Planetary vibration repeats: the pair angle at a swing, then later dates when that angle returns
 - Ascendant milestones at 0/45/90/180/270/360° from a reference time and location
+- Ellipse arc-length windows at 90/180/270/360° from major and minor time diameters
+- Degree-to-price levels around a reference swing
+- Conjunction clusters and Moon-Mars opposition dates
+- Intraday alerts for indices, gold, and FX
 
 ## Install
 
@@ -46,6 +50,9 @@ gann-astro geometry --delta-bars 38 --delta-price 52.53
 gann-astro geometry --symbol NVDA --interval 1d --anchor 2026-03-30 --delta-bars 38 --delta-price 52.53
 gann-astro vibration --body-a Mercury --body-b Pluto --anchor 2024-12-04 --frame heliocentric
 gann-astro ascendant --when 2026-11-30T22:00 --latitude 40.7128 --longitude -74.006
+gann-astro ellipse --major 31 --minor 11
+gann-astro degree-price --reference 7300 --when 2026-11-05
+gann-astro alerts --symbols US100,US500,GOLD,EURUSD,AUDUSD --interval 15m
 ```
 
 `scan` writes `reports/confluence_calendar_2027.csv` and `reports/levels.json`.

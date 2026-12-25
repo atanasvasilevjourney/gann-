@@ -20,6 +20,20 @@ YFINANCE_ALIASES = {
     "BTC": "BTC-USD",
     "BTC-USD": "BTC-USD",
     "BTCUSD": "BTC-USD",
+    "US100": "^NDX",
+    "NAS100": "^NDX",
+    "US500": "^GSPC",
+    "SPX500": "^GSPC",
+    "GOLD": "GC=F",
+    "XAU": "GC=F",
+    "XAUUSD": "GC=F",
+    "GC": "GC=F",
+    "EURUSD": "EURUSD=X",
+    "GBPUSD": "GBPUSD=X",
+    "AUDUSD": "AUDUSD=X",
+    "USDCAD": "USDCAD=X",
+    "USDJPY": "USDJPY=X",
+    "DXY": "DX-Y.NYB",
 }
 
 CCXT_SYMBOLS = {"BTC/USDT", "ETH/USDT", "BTC/USD"}
@@ -35,6 +49,9 @@ INTERVAL_ALIASES = {
     "4H": "4h",
     "1h": "1h",
     "1H": "1h",
+    "15m": "15m",
+    "15M": "15m",
+    "5m": "5m",
 }
 
 
@@ -88,7 +105,7 @@ def _load_yfinance(ticker: str, start: date | None, end: date | None, interval: 
 def _load_ccxt(symbol: str, start: date | None, end: date | None, interval: str) -> pd.DataFrame:
     import ccxt
 
-    timeframe = {"1d": "1d", "1wk": "1w", "4h": "4h", "1h": "1h"}.get(interval, "1d")
+    timeframe = {"1d": "1d", "1wk": "1w", "4h": "4h", "1h": "1h", "15m": "15m", "5m": "5m"}.get(interval, "1d")
     exchange = ccxt.binance({"enableRateLimit": True})
     since_dt = datetime.combine(start or (date.today() - timedelta(days=365 * 5)), datetime.min.time(), tzinfo=timezone.utc)
     since = int(since_dt.timestamp() * 1000)
