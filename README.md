@@ -35,7 +35,7 @@ This is a research tool. It is not investment advice.
 - SMA 10/20/50/100/200/325 slope count, MACD cross, and 200-day regime
 - Daily through yearly floor pivots, including half-year levels
 - Weekday returns and geocentric planet-sign returns split by bull/bear regime
-- Local terminal with a cosmic chart view, live planet orrery, automated cycle briefs, session timing windows, and field manual
+- Local terminal with a cosmic chart view, live planet orrery, automated cycle briefs, Gann cycles, Square of Nine, geometric projections, and price charts for indices, commodities, FX, and crypto
 
 ## Install
 

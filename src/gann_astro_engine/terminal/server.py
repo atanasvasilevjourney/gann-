@@ -10,6 +10,8 @@ from urllib.parse import parse_qs, urlparse
 
 from gann_astro_engine.terminal.brief import brief_payload
 from gann_astro_engine.terminal.data import manual_payload, natal_payload, sky_payload, timing_payload
+from gann_astro_engine.terminal.gann import gann_payload
+from gann_astro_engine.terminal.markets import chart_payload, markets_payload
 
 STATIC = Path(__file__).parent / "static"
 CONTENT_TYPES = {
@@ -74,6 +76,42 @@ class TerminalHandler(BaseHTTPRequestHandler):
                 self.send_error(400, "span must be an integer")
                 return
             self._send(brief_payload(day, span))
+            return
+        if parsed.path == "/api/gann":
+            try:
+                span = int(query.get("span", ["90"])[0])
+                anchor_price = query.get("anchor_price", [None])[0]
+                anchor_date = query.get("anchor_date", [None])[0]
+                load_market = query.get("market", ["1"])[0] != "0"
+                self._send(
+                    gann_payload(
+                        day,
+                        symbol=query.get("symbol", ["SPY"])[0],
+                        anchor_price=float(anchor_price) if anchor_price else None,
+                        anchor_date=date.fromisoformat(anchor_date) if anchor_date else None,
+                        span_days=span,
+                        load_market=load_market,
+                    )
+                )
+            except ValueError as error:
+                self.send_error(400, str(error))
+            return
+        if parsed.path == "/api/markets":
+            self._send(markets_payload())
+            return
+        if parsed.path == "/api/chart":
+            try:
+                self._send(
+                    chart_payload(
+                        query.get("symbol", ["SPY"])[0],
+                        day,
+                        interval=query.get("interval", ["1d"])[0],
+                    )
+                )
+            except ValueError as error:
+                self.send_error(400, str(error))
+            except Exception as error:
+                self.send_error(502, str(error))
             return
         self.send_error(404)
 

@@ -13,13 +13,20 @@ DEFAULT_COMPOSITES = (
 
 def price_line_scale(market_price: float) -> float:
     """Choose a conversion so 1° harmonics can bracket typical asset prices."""
+    if market_price <= 0:
+        raise ValueError("market_price must be positive")
     if market_price >= 20000:
         return 10.0
-    if market_price >= 2000:
-        return 1.0
     if market_price >= 200:
         return 1.0
-    return 0.1
+    if market_price >= 20:
+        return 0.1
+    scale = 0.001
+    while scale * 360.0 > market_price * 8.0 and scale > 1e-8:
+        scale /= 10.0
+    while scale * 360.0 < market_price / 4.0 and scale < 1.0:
+        scale *= 10.0
+    return scale
 
 
 def harmonic_prices(

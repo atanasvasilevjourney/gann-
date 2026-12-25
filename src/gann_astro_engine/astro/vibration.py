@@ -42,6 +42,7 @@ def find_vibration_repeats(
     frame: str = "heliocentric",
     orb: float = 0.5,
     target_separation: float | None = None,
+    table=None,
 ) -> tuple[float, list[VibrationHit]]:
     """
     Measure the pair separation at the anchor, then find later dates
@@ -49,7 +50,7 @@ def find_vibration_repeats(
     """
     start = start or (anchor + timedelta(days=1))
     end = end or (anchor + timedelta(days=365))
-    table = longitude_table(min(anchor, start), end)
+    table = table if table is not None else longitude_table(min(anchor, start), end)
     anchor_row = table.loc[pd_timestamp(anchor)]
     prefix = "helio_" if frame == "heliocentric" else "geo_"
     measured = angular_separation(

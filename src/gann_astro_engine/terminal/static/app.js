@@ -18,6 +18,12 @@ const state = {
   natal: null,
   sky: null,
   brief: null,
+  gann: null,
+  markets: null,
+  chart: null,
+  marketGroup: "indices",
+  marketSymbol: "SPY",
+  marketInterval: "1d",
   manual: null,
   highlight: null,
   majorOnly: true,
@@ -318,6 +324,410 @@ function renderBrief(data) {
     </article>`).join("") || `<p class="note">No cycle change in this imaging window.</p>`;
 }
 
+function renderGann(data) {
+  state.gann = data;
+  document.getElementById("gannDate").value = data.date;
+  document.getElementById("gannSymbol").value = data.symbol;
+  document.getElementById("gannAnchorDate").value = data.anchor_date;
+  document.getElementById("gannAnchorPrice").value = data.anchor_price;
+  document.getElementById("gannNote").textContent = data.note;
+  const nearest = data.nearest_square || {};
+  const gannDigits = Number(data.anchor_price) > 20 ? 2 : 4;
+  const fmt = (value) => value == null || value === "" ? "" : Number(value).toFixed(gannDigits);
+  const closeText = data.last_close == null ? "anchor price" : `last close ${fmt(data.last_close)}`;
+  const fan = Object.entries(data.gann_fan || {}).map(([name, price]) => `${name} ${fmt(price)}`).join(" · ");
+  document.getElementById("gannNow").innerHTML = `
+    <p class="eyebrow">${escapeHtml(data.symbol)} · anchor ${escapeHtml(data.anchor_date)}</p>
+    <h3>Square of Nine from ${escapeHtml(fmt(data.anchor_price))}</h3>
+    <p>Using ${escapeHtml(closeText)}. Nearest Square of Nine level ${escapeHtml(fmt(nearest.price))} at ${escapeHtml(nearest.angle_deg)}° ${escapeHtml(nearest.direction)} (${escapeHtml(nearest.distance_pct)}% away).</p>
+    <p>${fan ? `Gann fan on the last bar: ${escapeHtml(fan)}.` : "Fan rays need market bars for this symbol."}</p>
+    <small>${escapeHtml(nearest.watch || data.note)}</small>`;
+  document.getElementById("gannSquare").innerHTML = (data.nearby_square || []).map((row) => `
+    <div class="gann-row">
+      <strong>${escapeHtml(fmt(row.price))}</strong>
+      <span>${escapeHtml(row.angle_deg)}°</span>
+      <span>${escapeHtml(row.direction)}</span>
+      <span>${escapeHtml(row.angle_class)} · turn ${escapeHtml(row.turn)}</span>
+    </div>`).join("") || `<p class="note">No Square of Nine level near the reference price.</p>`;
+  const geometry = data.geometry;
+  const geometryCards = geometry ? geometry.projections.map((item) => `
+    <article class="brief-card ahead">
+      <div class="brief-meta"><span>${escapeHtml(item.date || "beyond loaded bars")}</span><span>Geometric projection</span><span>x${escapeHtml(item.multiple)}</span></div>
+      <h3>${escapeHtml(item.rounded_candles)} candles from the swing start</h3>
+      <p>Last swing ${escapeHtml(geometry.start_date)} to ${escapeHtml(geometry.end_date)} covered ${escapeHtml(geometry.delta_bars)} bars and ${escapeHtml(geometry.delta_price)} points. Distance ${escapeHtml(geometry.distance)}, angle ${escapeHtml(geometry.angle_deg)}°.</p>
+      <small>${escapeHtml(geometry.watch)}</small>
+    </article>`) : [];
+  const cycleCards = (data.cycles || []).slice(0, 18).map((item) => `
+    <article class="brief-card ${item.date === data.date ? "today" : item.date < data.date ? "passed" : "ahead"}">
+      <div class="brief-meta"><span>${escapeHtml(item.date)}</span><span>${escapeHtml(item.source)}</span><span>${escapeHtml(item.bars_or_days)} days</span></div>
+      <h3>${escapeHtml(item.source.replaceAll("_", " "))} cycle</h3>
+      <p>Counted ${escapeHtml(item.bars_or_days)} calendar days from the anchor ${escapeHtml(data.anchor_date)}. This is a time window.</p>
+      <small>Watch point only. Confirm with price. This is not a trade call.</small>
+    </article>`);
+  const squareTimeCards = (data.square_time || []).slice(0, 8).map((item) => `
+    <article class="brief-card ahead">
+      <div class="brief-meta"><span>${escapeHtml(item.date)}</span><span>Square of Nine time</span><span>${escapeHtml(item.angle_deg)}°</span></div>
+      <h3>${escapeHtml(item.bars_or_days)} days · ${escapeHtml(item.angle_deg)}°</h3>
+      <p>Square of Nine time rotation from the anchor. The date is a watch window.</p>
+      <small>Watch point only. Confirm with price. This is not a trade call.</small>
+    </article>`);
+  document.getElementById("gannCycles").innerHTML = [...geometryCards, ...squareTimeCards, ...cycleCards].join("")
+    || `<p class="note">No Gann cycle or projection in this window.</p>`;
+  const combined = (data.combined || []).filter((item) => item.astro && item.astro.length);
+  document.getElementById("gannCombined").innerHTML = combined.map((item) => `
+    <article class="brief-card ${item.date === data.date ? "today" : ""}">
+      <div class="brief-meta"><span>${escapeHtml(item.date)}</span><span>Gann and astro</span></div>
+      <h3>${escapeHtml(item.gann)}</h3>
+      <p>Astro cycle changes within one day: ${escapeHtml(item.astro.join("; "))}.</p>
+      <small>${escapeHtml(item.watch)}</small>
+    </article>`).join("") || `<p class="note">No Gann date in this window sits within one day of an astro cycle change.</p>`;
+}
+
+function fitPriceCanvas(canvas) {
+  const cssWidth = Math.max(canvas.clientWidth || 1100, 320);
+  const cssHeight = Math.round(cssWidth * 460 / 1100);
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = Math.round(cssWidth * ratio);
+  canvas.height = Math.round(cssHeight * ratio);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  return { ctx, width: cssWidth, height: cssHeight };
+}
+
+function drawPriceChart(chart) {
+  const canvas = document.getElementById("priceChart");
+  const fitted = fitPriceCanvas(canvas);
+  const ctx = fitted.ctx;
+  const width = fitted.width;
+  const height = fitted.height;
+  ctx.clearRect(0, 0, width, height);
+  const bars = chart.bars || [];
+  if (!bars.length) return;
+  const pad = { left: 68, right: 78, top: 22, bottom: 36 };
+  const prices = bars.flatMap((bar) => [bar.high, bar.low]);
+  let min = Math.min(...prices);
+  let max = Math.max(...prices);
+  const padPrice = Math.max((max - min) * 0.06, 1e-6);
+  min -= padPrice;
+  max += padPrice;
+  const span = Math.max(max - min, 1e-6);
+  const xAt = (index) => pad.left + (index + 0.5) * ((width - pad.left - pad.right) / bars.length);
+  const yAt = (price) => pad.top + ((max - price) / span) * (height - pad.top - pad.bottom);
+  const priceText = (price) => Number(price).toFixed(price > 20 ? 2 : 4);
+  const labeled = [];
+  const canLabel = (y) => labeled.every((other) => Math.abs(other - y) >= 13);
+  ctx.strokeStyle = "rgba(231, 214, 176, 0.12)";
+  ctx.fillStyle = "#b7c0d4";
+  ctx.font = "12px Outfit, sans-serif";
+  for (let step = 0; step <= 4; step += 1) {
+    const price = max - (span * step) / 4;
+    const y = yAt(price);
+    ctx.beginPath();
+    ctx.moveTo(pad.left, y);
+    ctx.lineTo(width - pad.right, y);
+    ctx.stroke();
+    ctx.fillText(priceText(price), 6, y + 4);
+  }
+  const boxLevels = chart.box && chart.box.price_levels ? chart.box.price_levels : {};
+  ["0", "4/8", "8/8", "1/3", "2/3"].forEach((label) => {
+    const price = boxLevels[label];
+    if (price == null || price < min || price > max) return;
+    const y = yAt(price);
+    ctx.strokeStyle = "rgba(183, 192, 212, 0.35)";
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.moveTo(pad.left, y);
+    ctx.lineTo(width - pad.right, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  });
+  const boxTimes = chart.box && chart.box.time_levels ? chart.box.time_levels : {};
+  ["1/3", "4/8", "2/3", "8/8"].forEach((label) => {
+    const stamp = boxTimes[label];
+    if (!stamp) return;
+    const barIndex = bars.findIndex((bar) => bar.time >= stamp);
+    if (barIndex < 0) return;
+    const x = xAt(barIndex);
+    ctx.strokeStyle = "rgba(183, 192, 212, 0.4)";
+    ctx.setLineDash([3, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x, pad.top);
+    ctx.lineTo(x, height - pad.bottom);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#b7c0d4";
+    ctx.fillText(label, x + 3, height - pad.bottom - 6);
+  });
+  const readingLevels = [...((chart.reading && chart.reading.upside) || []), ...((chart.reading && chart.reading.downside) || [])];
+  readingLevels.filter((level) => level.price >= min && level.price <= max).forEach((level) => {
+    const y = yAt(level.price);
+    ctx.strokeStyle = "rgba(231, 201, 138, 0.28)";
+    ctx.beginPath();
+    ctx.moveTo(pad.left, y);
+    ctx.lineTo(width - pad.right, y);
+    ctx.stroke();
+  });
+  (chart.planetary_lines || []).filter((line) => line.price >= min && line.price <= max).forEach((line) => {
+    const y = yAt(line.price);
+    ctx.strokeStyle = "rgba(142, 224, 192, 0.35)";
+    ctx.beginPath();
+    ctx.moveTo(pad.left, y);
+    ctx.lineTo(width - pad.right, y);
+    ctx.stroke();
+  });
+  (chart.degree_price || []).filter((level) => level.price >= min && level.price <= max).forEach((level) => {
+    const y = yAt(level.price);
+    ctx.strokeStyle = "rgba(201, 182, 255, 0.45)";
+    ctx.setLineDash([1, 4]);
+    ctx.beginPath();
+    ctx.moveTo(pad.left, y);
+    ctx.lineTo(width - pad.right, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (canLabel(y)) {
+      labeled.push(y);
+      ctx.fillStyle = "#c9b6ff";
+      ctx.fillText(level.body.slice(0, 3), width - pad.right + 6, y + 3);
+    }
+  });
+  const candle = Math.max(2, ((width - pad.left - pad.right) / bars.length) * 0.62);
+  bars.forEach((bar, index) => {
+    const x = xAt(index);
+    const up = bar.close >= bar.open;
+    ctx.strokeStyle = up ? "#8ee0c0" : "#ef8d8d";
+    ctx.fillStyle = up ? "#8ee0c0" : "#ef8d8d";
+    ctx.beginPath();
+    ctx.moveTo(x, yAt(bar.high));
+    ctx.lineTo(x, yAt(bar.low));
+    ctx.stroke();
+    const top = yAt(Math.max(bar.open, bar.close));
+    const bottom = yAt(Math.min(bar.open, bar.close));
+    ctx.fillRect(x - candle / 2, top, candle, Math.max(1, bottom - top));
+  });
+  (chart.square_of_nine || []).filter((level) => level.price >= min && level.price <= max).forEach((level) => {
+    const y = yAt(level.price);
+    ctx.strokeStyle = level.angle_class === "CARDINAL" ? "rgba(158, 216, 255, 0.85)" : "rgba(231, 201, 138, 0.7)";
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(pad.left, y);
+    ctx.lineTo(width - pad.right, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (canLabel(y)) {
+      labeled.push(y);
+      ctx.fillStyle = "#e7c98a";
+      ctx.fillText(`So9 ${Math.round(level.angle_deg)}°`, width - pad.right + 6, y - 2);
+    }
+  });
+  const fanColors = {
+    "8x1": "#7fb4d8",
+    "4x1": "#9ed8ff",
+    "3x1": "#b7c0d4",
+    "2x1": "#9ed8ff",
+    "1x1": "#e7c98a",
+    "1x2": "#8ee0c0",
+    "1x3": "#a8d8c4",
+    "1x4": "#c9b6ff",
+    "1x8": "#d7c6ff",
+  };
+  (chart.fans || []).forEach((fan) => {
+    ctx.strokeStyle = fanColors[fan.name] || "#ddd";
+    ctx.lineWidth = fan.name === "1x1" ? 2 : 1;
+    ctx.beginPath();
+    let started = false;
+    fan.points.forEach((point) => {
+      const barIndex = bars.findIndex((bar) => bar.time === point.time);
+      if (barIndex < 0 || point.price < min || point.price > max) {
+        started = false;
+        return;
+      }
+      const x = xAt(barIndex);
+      const y = yAt(point.price);
+      if (!started) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+      started = true;
+    });
+    ctx.stroke();
+    ctx.lineWidth = 1;
+  });
+  (chart.astro_cycles || []).forEach((cycle) => {
+    const barIndex = bars.findIndex((bar) => bar.time >= cycle.date);
+    if (barIndex < 0) return;
+    const x = xAt(barIndex);
+    ctx.strokeStyle = cycle.kind.includes("eclipse") ? "rgba(231, 201, 138, 0.85)" : "rgba(158, 216, 255, 0.28)";
+    ctx.beginPath();
+    ctx.moveTo(x, pad.top);
+    ctx.lineTo(x, height - pad.bottom);
+    ctx.stroke();
+  });
+  ((chart.geometry && chart.geometry.projections) || []).forEach((item) => {
+    if (!item.date) return;
+    const barIndex = bars.findIndex((bar) => bar.time >= item.date);
+    if (barIndex < 0) return;
+    const x = xAt(barIndex);
+    ctx.strokeStyle = "rgba(201, 182, 255, 0.75)";
+    ctx.setLineDash([2, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x, pad.top);
+    ctx.lineTo(x, height - pad.bottom);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#c9b6ff";
+    ctx.fillText(`x${item.multiple}`, x + 3, pad.top + 12);
+  });
+  ((chart.ellipse && chart.ellipse.projections) || []).forEach((item) => {
+    if (!item.date) return;
+    const barIndex = bars.findIndex((bar) => bar.time >= item.date);
+    if (barIndex < 0) return;
+    const x = xAt(barIndex);
+    ctx.strokeStyle = "rgba(142, 224, 192, 0.7)";
+    ctx.beginPath();
+    ctx.moveTo(x, pad.top);
+    ctx.lineTo(x, height - pad.bottom);
+    ctx.stroke();
+    ctx.fillStyle = "#8ee0c0";
+    ctx.fillText(`${Math.round(item.angle_deg)}°`, x + 3, pad.top + 24);
+  });
+  ((chart.vibration && chart.vibration.hits) || []).forEach((item) => {
+    const barIndex = bars.findIndex((bar) => bar.time >= item.date);
+    if (barIndex < 0) return;
+    const x = xAt(barIndex);
+    ctx.strokeStyle = "rgba(239, 141, 141, 0.55)";
+    ctx.setLineDash([1, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x, pad.top);
+    ctx.lineTo(x, height - pad.bottom);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  });
+  ctx.fillStyle = "#b7c0d4";
+  ctx.fillText(bars[0].time, pad.left, height - 12);
+  ctx.fillText(bars[bars.length - 1].time, width - pad.right - 78, height - 12);
+}
+
+function renderMarketReading(chart) {
+  const reading = chart.reading;
+  const host = document.getElementById("marketReading");
+  if (!reading) {
+    host.innerHTML = "";
+    return;
+  }
+  const digits = chart.last_close > 20 ? 2 : 4;
+  const levelList = (rows) => (rows || []).map((row) =>
+    `<li><strong>${escapeHtml(Number(row.price).toFixed(digits))}</strong> ${escapeHtml(row.label)}</li>`
+  ).join("") || "<li>No level on this side of the last close.</li>";
+  const score = reading.score || {};
+  const moon = reading.moon;
+  const windows = (reading.windows || []).slice(0, 12).map((item) =>
+    `<li>${escapeHtml(item.date)} · score ${escapeHtml(item.score)}</li>`
+  ).join("") || "<li>No forward window scored 60 in the next 30 days.</li>";
+  host.innerHTML = `
+    <article class="reading-card">
+      <h3>Market reading</h3>
+      <p>${escapeHtml(reading.trend_text || "")}</p>
+      <p>${reading.swing ? `Latest confirmed swing: ${escapeHtml(reading.swing.kind)} at ${escapeHtml(Number(reading.swing.price).toFixed(digits))} on ${escapeHtml(reading.swing.date)}.` : "No confirmed swing yet."}</p>
+      <p>Score ${escapeHtml(score.score)} · ${escapeHtml(score.confirmation || "")} on ${escapeHtml(score.date || chart.date)}. ${(score.reasons || []).map((reason) => escapeHtml(reason)).join(" · ")}</p>
+      ${moon ? `<p>${escapeHtml(moon.label)}: ${escapeHtml(moon.perigee_km)} km at ${escapeHtml(moon.perigee_time)}.</p>` : ""}
+      <small>${escapeHtml(reading.note)}</small>
+    </article>
+    <div class="reading-grid">
+      <article class="reading-card"><h3>Upside levels</h3><ul>${levelList(reading.upside)}</ul></article>
+      <article class="reading-card"><h3>Downside levels</h3><ul>${levelList(reading.downside)}</ul></article>
+    </div>
+    <article class="reading-card"><h3>Upcoming windows</h3><ul>${windows}</ul></article>`;
+}
+
+function renderMarketChart(chart) {
+  state.chart = chart;
+  state.marketSymbol = chart.symbol;
+  state.marketInterval = chart.interval || state.marketInterval;
+  document.querySelectorAll("#marketIntervals [data-interval]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.interval === state.marketInterval);
+  });
+  renderMarketReading(chart);
+  document.getElementById("marketDate").value = chart.date;
+  document.getElementById("marketTitle").textContent = `${chart.symbol} · ${Number(chart.last_close).toFixed(chart.last_close > 20 ? 2 : 4)}`;
+  document.getElementById("marketNote").textContent =
+    `${chart.symbol} last ${Number(chart.last_close).toFixed(chart.last_close > 20 ? 2 : 4)}, Square of Nine anchored at ${Number(chart.anchor_price).toFixed(chart.anchor_price > 20 ? 2 : 4)} on ${chart.anchor_date}, scale ${chart.square_scale}. Fan ${chart.fan_direction || ""} from ${chart.fan_anchor_date}. ${chart.note}`;
+  document.querySelectorAll("#marketGroups [data-group]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.group === chart.group);
+  });
+  document.querySelectorAll("#marketSymbols [data-symbol]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.symbol === chart.symbol);
+  });
+  drawPriceChart(chart);
+  const priceDigits = chart.last_close > 20 ? 2 : 4;
+  document.getElementById("marketSquare").innerHTML = (chart.square_of_nine || []).map((row) => `
+    <div class="gann-row">
+      <strong>${escapeHtml(Number(row.price).toFixed(priceDigits))}</strong>
+      <span>${escapeHtml(row.angle_deg)}°</span>
+      <span>${escapeHtml(row.direction)}</span>
+      <span>${escapeHtml(row.angle_class)}</span>
+    </div>`).join("") || `<p class="note">No Square of Nine level inside the chart range.</p>`;
+  const geometry = ((chart.geometry && chart.geometry.projections) || []).map((item) => `
+    <article class="brief-card ahead">
+      <div class="brief-meta"><span>${escapeHtml(item.date || "ahead")}</span><span>Geometric projection</span><span>x${escapeHtml(item.multiple)}</span></div>
+      <h3>${escapeHtml(item.candles)} candles</h3>
+      <p>Projected from the last completed swing on ${escapeHtml(chart.symbol)}.</p>
+      <small>${escapeHtml(chart.note)}</small>
+    </article>`);
+  const cycles = (chart.gann_cycles || []).slice(0, 8).map((item) => `
+    <article class="brief-card">
+      <div class="brief-meta"><span>${escapeHtml(item.date)}</span><span>${escapeHtml(item.source)}</span><span>${escapeHtml(item.bars_or_days)} days</span></div>
+      <h3>${escapeHtml(item.source.replaceAll("_", " "))} cycle</h3>
+      <p>Gann time count from the chart anchor.</p>
+      <small>${escapeHtml(chart.note)}</small>
+    </article>`);
+  const degrees = (chart.degree_price || []).slice(0, 6).map((item) => `
+    <article class="brief-card">
+      <div class="brief-meta"><span>${escapeHtml(item.body)}</span><span>Degree price</span></div>
+      <h3>${escapeHtml(Number(item.price).toFixed(priceDigits))}</h3>
+      <p>${escapeHtml(item.body)} at ${escapeHtml(item.longitude)}° mapped onto this market's price block.</p>
+      <small>${escapeHtml(chart.note)}</small>
+    </article>`);
+  const planets = (chart.planetary_lines || []).slice(0, 6).map((item) => `
+    <article class="brief-card">
+      <div class="brief-meta"><span>${escapeHtml(item.body)}</span><span>Planetary price line</span><span>harmonic ${escapeHtml(item.harmonic)}</span></div>
+      <h3>${escapeHtml(Number(item.price).toFixed(priceDigits))}</h3>
+      <p>${escapeHtml(item.body)} longitude harmonic mapped onto this market's price.</p>
+      <small>${escapeHtml(chart.note)}</small>
+    </article>`);
+  const ellipse = ((chart.ellipse && chart.ellipse.projections) || []).map((item) => `
+    <article class="brief-card ahead">
+      <div class="brief-meta"><span>${escapeHtml(item.date || "ahead")}</span><span>Ellipse arc</span><span>${escapeHtml(item.angle_deg)}°</span></div>
+      <h3>${escapeHtml(item.arc_bars)} bars</h3>
+      <p>Arc length from the last swing. The same elapsed time is ${escapeHtml(item.bars_15m_from_4h)} bars on a 15-minute chart if the swing was measured on 4-hour bars.</p>
+      <small>${escapeHtml(chart.note)}</small>
+    </article>`);
+  const vibration = ((chart.vibration && chart.vibration.hits) || []).slice(0, 6).map((item) => `
+    <article class="brief-card">
+      <div class="brief-meta"><span>${escapeHtml(item.date)}</span><span>Mercury–Pluto vibration</span><span>${escapeHtml(item.separation)}°</span></div>
+      <h3>${escapeHtml(item.separation)}°</h3>
+      <p>Returns to the ${escapeHtml(chart.vibration.separation)}° Mercury–Pluto angle measured at the chart anchor.</p>
+      <small>${escapeHtml(chart.note)}</small>
+    </article>`);
+  const ascendant = ((chart.ascendant && chart.ascendant.milestones) || []).map((item) => `
+    <article class="brief-card">
+      <div class="brief-meta"><span>${escapeHtml(item.time)}</span><span>Ascendant</span><span>${escapeHtml(item.degrees)}°</span></div>
+      <h3>${escapeHtml(item.ascendant)}°</h3>
+      <p>Ascendant moved ${escapeHtml(item.degrees)}° from the daily-open reference in ${escapeHtml(chart.ascendant.city)}.</p>
+      <small>${escapeHtml(chart.note)}</small>
+    </article>`);
+  document.getElementById("marketWindows").innerHTML = [...geometry, ...ellipse, ...cycles, ...vibration, ...ascendant, ...degrees, ...planets].join("")
+    || `<p class="note">No projection window on this chart.</p>`;
+}
+
+function renderMarketControls(catalog) {
+  state.markets = catalog;
+  document.getElementById("marketGroups").innerHTML = Object.entries(catalog.labels).map(([key, label]) =>
+    `<button type="button" class="chip ${key === state.marketGroup ? "active" : ""}" data-group="${key}">${escapeHtml(label)}</button>`
+  ).join("");
+  const symbols = catalog.groups[state.marketGroup] || [];
+  document.getElementById("marketSymbols").innerHTML = symbols.map((symbol) =>
+    `<button type="button" class="chip ${symbol === state.marketSymbol ? "active" : ""}" data-symbol="${symbol}">${escapeHtml(symbol)}</button>`
+  ).join("");
+}
+
 function renderManual(manual) {
   state.manual = manual;
   const houses = Object.entries(manual.houses).map(([key, value]) => `<tr><td>${escapeHtml(key)}</td><td>${escapeHtml(value)}</td></tr>`).join("");
@@ -335,6 +745,11 @@ function showTab(name) {
   document.querySelectorAll(".panel").forEach((panel) => panel.classList.toggle("active", panel.dataset.panel === name));
   history.replaceState(null, "", `#${name}`);
   window.scrollTo(0, 0);
+  if (name === "markets") {
+    loadMarketChart(document.getElementById("marketDate").value || localDate(), state.marketSymbol).catch((error) => {
+      document.getElementById("marketNote").textContent = error.message;
+    });
+  }
 }
 
 function bindWheel() {
@@ -381,6 +796,30 @@ async function loadTiming(day) {
 
 async function loadBrief(day) {
   renderBrief(await get(`/api/brief?date=${day}&span=21`));
+}
+
+async function loadMarketChart(day, symbol) {
+  const requestId = (state.chartRequest || 0) + 1;
+  state.chartRequest = requestId;
+  if (!state.markets) renderMarketControls(await get("/api/markets"));
+  if (requestId !== state.chartRequest) return;
+  state.marketSymbol = symbol || state.marketSymbol;
+  const group = Object.entries(state.markets.groups).find(([, symbols]) => symbols.includes(state.marketSymbol));
+  if (group) state.marketGroup = group[0];
+  renderMarketControls(state.markets);
+  const chart = await get(`/api/chart?symbol=${encodeURIComponent(state.marketSymbol)}&date=${day}&interval=${encodeURIComponent(state.marketInterval)}`);
+  if (requestId !== state.chartRequest) return;
+  renderMarketChart(chart);
+}
+
+async function loadGann(day) {
+  const symbol = document.getElementById("gannSymbol").value || "SPY";
+  const anchorDate = document.getElementById("gannAnchorDate").value;
+  const anchorPrice = document.getElementById("gannAnchorPrice").value;
+  const params = new URLSearchParams({ date: day, symbol, span: "90" });
+  if (anchorDate) params.set("anchor_date", anchorDate);
+  if (anchorPrice) params.set("anchor_price", anchorPrice);
+  renderGann(await get(`/api/gann?${params.toString()}`));
 }
 
 async function refreshSkyImage() {
@@ -436,6 +875,41 @@ async function boot() {
     const chip = event.target.closest("[data-day]");
     if (chip) loadBrief(chip.dataset.day);
   });
+  document.getElementById("marketIntervals").addEventListener("click", (event) => {
+    const chip = event.target.closest("[data-interval]");
+    if (!chip) return;
+    state.marketInterval = chip.dataset.interval;
+    loadMarketChart(document.getElementById("marketDate").value || localDate(), state.marketSymbol).catch((error) => {
+      document.getElementById("marketNote").textContent = error.message;
+    });
+  });
+  document.getElementById("marketDate").addEventListener("change", (event) => {
+    loadMarketChart(event.target.value, state.marketSymbol).catch((error) => {
+      document.getElementById("marketNote").textContent = error.message;
+    });
+  });
+  document.getElementById("marketGroups").addEventListener("click", (event) => {
+    const chip = event.target.closest("[data-group]");
+    if (!chip || !state.markets) return;
+    state.marketGroup = chip.dataset.group;
+    state.marketSymbol = state.markets.groups[state.marketGroup][0];
+    loadMarketChart(document.getElementById("marketDate").value || localDate(), state.marketSymbol).catch((error) => {
+      document.getElementById("marketNote").textContent = error.message;
+    });
+  });
+  document.getElementById("marketSymbols").addEventListener("click", (event) => {
+    const chip = event.target.closest("[data-symbol]");
+    if (!chip) return;
+    loadMarketChart(document.getElementById("marketDate").value || localDate(), chip.dataset.symbol).catch((error) => {
+      document.getElementById("marketNote").textContent = error.message;
+    });
+  });
+  document.getElementById("gannForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    loadGann(document.getElementById("gannDate").value || localDate()).catch((error) => {
+      document.getElementById("gannNote").textContent = error.message;
+    });
+  });
   document.getElementById("briefList").addEventListener("click", (event) => {
     const card = event.target.closest(".brief-card");
     if (card) {
@@ -443,14 +917,17 @@ async function boot() {
       if (day) loadBrief(day);
     }
   });
-  window.addEventListener("resize", () => { if (state.sky) placeOrrery(state.sky); });
+  window.addEventListener("resize", () => {
+    if (state.sky) placeOrrery(state.sky);
+    if (state.chart) drawPriceChart(state.chart);
+  });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") refreshSkyImage().catch(() => {});
   });
   setInterval(() => { refreshSkyImage().catch(() => {}); }, 5 * 60 * 1000);
 
   const hash = location.hash.replace("#", "");
-  if (["chart", "brief", "sky", "timing", "manual"].includes(hash)) showTab(hash);
+  if (["chart", "brief", "gann", "markets", "sky", "timing", "manual"].includes(hash)) showTab(hash);
 
   const today = localDate();
   document.getElementById("majorOnly").classList.add("on");
@@ -458,6 +935,7 @@ async function boot() {
     loadChart(),
     get(`/api/sky?date=${today}`).then(renderSky),
     loadBrief(today),
+    loadGann(today).catch(() => {}),
     loadTiming(today),
     get("/api/manual").then(renderManual),
   ]);

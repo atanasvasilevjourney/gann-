@@ -101,6 +101,7 @@ def project_time_windows(
     anchor_date: date,
     max_days: int = 730,
     base_count: float = 1.0,
+    turns: int = 8,
 ) -> list[TimeTarget]:
     """
     Project Square of Nine time rotations and Master/144 cycle divisions.
@@ -127,7 +128,7 @@ def project_time_windows(
         )
 
     root = sqrt(max(base_count, 1.0))
-    for turn in range(0, 8):
+    for turn in range(0, max(1, int(turns))):
         for angle in CARDINAL_ANGLES + DIAGONAL_ANGLES:
             total = turn * 360.0 + angle
             count = int(round((root + total / 180.0) ** 2))
