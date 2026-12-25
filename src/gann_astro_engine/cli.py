@@ -521,5 +521,16 @@ def planet_signs(
     console.print("Sign averages are historical descriptions, not forecasts.")
 
 
+@app.command()
+def terminal(
+    host: str = typer.Option("127.0.0.1", help="Bind address"),
+    port: int = typer.Option(8766, help="Port"),
+) -> None:
+    """Open the local astro trading terminal."""
+    from gann_astro_engine.terminal.server import serve
+
+    serve(host=host, port=port)
+
+
 if __name__ == "__main__":
     app()

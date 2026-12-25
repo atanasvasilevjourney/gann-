@@ -32,6 +32,9 @@ gann-astro = "gann_astro_engine.cli:app"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+gann_astro_engine = ["terminal/static/*.html"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

@@ -34,6 +34,7 @@ This is a research tool. It is not investment advice.
 - SMA 10/20/50/100/200/325 slope count, MACD cross, and 200-day regime
 - Daily through yearly floor pivots, including half-year levels
 - Weekday returns and geocentric planet-sign returns split by bull/bear regime
+- Local terminal with a demo natal wheel, sky table, session timing windows, and field manual
 
 ## Install
 
@@ -65,6 +66,7 @@ gann-astro technical --symbol SPY
 gann-astro pivots --symbol SPY
 gann-astro weekdays --symbol SPY
 gann-astro planet-signs --symbol SPY --planet Mars --regime bull
+gann-astro terminal
 ```
 
 `scan` writes `reports/confluence_calendar_2027.csv` and `reports/levels.json`.

@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Astro Trading Terminal</title>
+  <style>
+    :root { --bg:#0f1419; --panel:#1a222c; --ink:#e8eef4; --muted:#9aabbc; --line:#2c3a48; --gold:#d4a24c; --green:#3dbe8c; --red:#e06b6b; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: Georgia, serif; background:var(--bg); color:var(--ink); }
+    header { padding:20px 24px 8px; border-bottom:1px solid var(--line); }
+    h1 { margin:0; font-size:28px; font-weight:500; }
+    .sub { color:var(--muted); margin-top:6px; }
+    nav { display:flex; gap:8px; padding:12px 24px; flex-wrap:wrap; }
+    button.tab { background:var(--panel); color:var(--ink); border:1px solid var(--line); padding:8px 12px; cursor:pointer; }
+    button.tab.active { border-color:var(--gold); color:var(--gold); }
+    main { padding:8px 24px 40px; }
+    section { display:none; }
+    section.active { display:block; }
+    .grid { display:grid; grid-template-columns: 420px 1fr; gap:20px; }
+    .card { background:var(--panel); border:1px solid var(--line); padding:16px; }
+    canvas { width:100%; max-width:400px; background:#101820; }
+    table { width:100%; border-collapse:collapse; font-family: ui-sans-serif, sans-serif; font-size:14px; }
+    td, th { text-align:left; padding:6px 4px; border-bottom:1px solid var(--line); }
+    .muted { color:var(--muted); }
+    .pill { display:inline-block; border:1px solid var(--line); padding:2px 8px; margin:2px; }
+    .window { border-left:3px solid var(--gold); padding:8px 10px; margin:8px 0; background:#141c24; }
+    label { display:block; margin-top:8px; color:var(--muted); font-family: ui-sans-serif, sans-serif; font-size:13px; }
+    input, select { width:100%; margin-top:4px; padding:8px; background:#101820; color:var(--ink); border:1px solid var(--line); }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Astro Trading Terminal</h1>
+    <div class="sub">Local research view. Timing windows and chart references only. Not financial advice.</div>
+  </header>
+  <nav>
+    <button class="tab active" data-tab="chart">Chart</button>
+    <button class="tab" data-tab="sky">Sky</button>
+    <button class="tab" data-tab="timing">Market timing</button>
+    <button class="tab" data-tab="manual">Field manual</button>
+  </nav>
+  <main>
+    <section id="chart" class="active">
+      <div class="grid">
+        <div class="card">
+          <canvas id="wheel" width="400" height="400"></canvas>
+          <p class="muted" id="chartNote"></p>
+        </div>
+        <div class="card">
+          <label>Zodiac</label>
+          <select id="zodiac"><option value="western">Western tropical</option><option value="vedic">Vedic sidereal</option></select>
+          <p id="profile"></p>
+          <table id="natalTable"><thead><tr><th>Body</th><th>Sign</th><th>House</th></tr></thead><tbody></tbody></table>
+        </div>
+      </div>
+    </section>
+    <section id="sky">
+      <div class="card">
+        <h2>Planets now</h2>
+        <table id="skyTable"><thead><tr><th>Body</th><th>Longitude</th><th>Sign</th><th>Motion</th></tr></thead><tbody></tbody></table>
+        <h2>Major aspects</h2>
+        <div id="aspects"></div>
+      </div>
+    </section>
+    <section id="timing">
+      <div class="card">
+        <label>Session date</label>
+        <input id="timingDate" type="date">
+        <p class="muted" id="timingNote"></p>
+        <div id="windows"></div>
+      </div>
+    </section>
+    <section id="manual">
+      <div class="card" id="manualBody"></div>
+    </section>
+  </main>
+  <script>
+    const tabs = document.querySelectorAll("button.tab");
+    tabs.forEach(btn => btn.onclick = () => {
+      tabs.forEach(b => b.classList.remove("active"));
+      document.querySelectorAll("section").forEach(s => s.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById(btn.dataset.tab).classList.add("active");
+    });
+
+    async function get(path) {
+      const res = await fetch(path);
+      return res.json();
+    }
+
+    function drawWheel(natal) {
+      const canvas = document.getElementById("wheel");
+      const ctx = canvas.getContext("2d");
+      const cx = 200, cy = 200, r = 170;
+      ctx.clearRect(0, 0, 400, 400);
+      ctx.strokeStyle = "#d4a24c";
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx, cy, 118, 0, Math.PI * 2); ctx.stroke();
+      for (let i = 0; i < 12; i++) {
+        const ang = (natal.ascendant + i * 30 - 90) * Math.PI / 180;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(ang) * 118, cy + Math.sin(ang) * 118);
+        ctx.lineTo(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r);
+        ctx.strokeStyle = "#3a4c5c";
+        ctx.stroke();
+        const mid = (natal.ascendant + i * 30 + 15 - 90) * Math.PI / 180;
+        ctx.fillStyle = "#9aabbc";
+        ctx.font = "11px sans-serif";
+        ctx.fillText(String(i + 1), cx + Math.cos(mid) * 145 - 4, cy + Math.sin(mid) * 145 + 4);
+      }
+      natal.planets.slice(0, 10).forEach(p => {
+        const ang = (p.longitude - 90) * Math.PI / 180;
+        ctx.fillStyle = "#e8eef4";
+        ctx.beginPath();
+        ctx.arc(cx + Math.cos(ang) * 92, cy + Math.sin(ang) * 92, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillText(p.name.slice(0, 2), cx + Math.cos(ang) * 74 - 6, cy + Math.sin(ang) * 74);
+      });
+    }
+
+    async function loadChart() {
+      const zodiac = document.getElementById("zodiac").value;
+      const natal = await get("/api/natal?zodiac=" + zodiac);
+      document.getElementById("profile").textContent =
+        natal.profile.name + " · " + natal.zodiac + " · ASC " + natal.ascendant_sign + " · " + natal.house_system + " houses";
+      document.getElementById("chartNote").textContent = natal.note;
+      const body = document.querySelector("#natalTable tbody");
+      body.innerHTML = natal.planets.map(p => `<tr><td>${p.name}</td><td>${p.sign} ${p.degree_in_sign}°</td><td>${p.house} · ${p.house_meaning}</td></tr>`).join("");
+      drawWheel(natal);
+    }
+
+    async function loadSky() {
+      const sky = await get("/api/sky");
+      document.querySelector("#skyTable tbody").innerHTML = sky.planets.map(p =>
+        `<tr><td>${p.name}</td><td>${p.longitude}°</td><td>${p.sign}</td><td>${p.retrograde ? "retrograde" : "direct"}</td></tr>`
+      ).join("");
+      document.getElementById("aspects").innerHTML = sky.aspects.slice(0, 18).map(a =>
+        `<span class="pill">${a.body_a} ${a.aspect} ${a.body_b} · orb ${a.orb}°</span>`
+      ).join("");
+    }
+
+    async function loadTiming() {
+      const day = document.getElementById("timingDate").value;
+      const data = await get("/api/timing?date=" + day);
+      document.getElementById("timingNote").textContent = data.session + " · " + data.note;
+      document.getElementById("windows").innerHTML = (data.windows.length ? data.windows : [{eastern:"—", pacific:"—", label:"No tight lunar contact inside the cash session", note:data.note}])
+        .map(w => `<div class="window"><strong>${w.eastern} ET / ${w.pacific} PT</strong><div>${w.label}</div><div class="muted">${w.note}</div></div>`).join("");
+    }
+
+    async function loadManual() {
+      const data = await get("/api/manual");
+      const houses = Object.entries(data.houses).map(([k,v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
+      const aspects = Object.entries(data.aspects).map(([k,v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
+      document.getElementById("manualBody").innerHTML =
+        `<p>${data.gann_note}</p><p>${data.moon_note}</p><h2>Houses</h2><table>${houses}</table><h2>Aspects</h2><table>${aspects}</table>`;
+    }
+
+    document.getElementById("zodiac").onchange = loadChart;
+    document.getElementById("timingDate").value = new Date().toISOString().slice(0, 10);
+    document.getElementById("timingDate").onchange = loadTiming;
+    const hashTab = location.hash.replace("#", "");
+    if (hashTab) {
+      const btn = document.querySelector(`button.tab[data-tab="${hashTab}"]`);
+      if (btn) btn.click();
+    }
+    loadChart(); loadSky(); loadTiming(); loadManual();
+  </script>
+</body>
+</html>
