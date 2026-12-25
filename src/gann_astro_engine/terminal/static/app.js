@@ -440,6 +440,23 @@ function drawPriceChart(chart) {
     ctx.stroke();
     ctx.setLineDash([]);
   });
+  const boxTimes = chart.box && chart.box.time_levels ? chart.box.time_levels : {};
+  ["1/3", "4/8", "2/3", "8/8"].forEach((label) => {
+    const stamp = boxTimes[label];
+    if (!stamp) return;
+    const barIndex = bars.findIndex((bar) => bar.time >= stamp);
+    if (barIndex < 0) return;
+    const x = xAt(barIndex);
+    ctx.strokeStyle = "rgba(183, 192, 212, 0.4)";
+    ctx.setLineDash([3, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x, pad.top);
+    ctx.lineTo(x, height - pad.bottom);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#b7c0d4";
+    ctx.fillText(label, x + 3, height - pad.bottom - 6);
+  });
   (chart.planetary_lines || []).filter((line) => line.price >= min && line.price <= max).forEach((line) => {
     const y = yAt(line.price);
     ctx.strokeStyle = "rgba(142, 224, 192, 0.35)";
@@ -492,10 +509,20 @@ function drawPriceChart(chart) {
       ctx.fillText(`So9 ${Math.round(level.angle_deg)}°`, width - pad.right + 6, y - 2);
     }
   });
-  const fanColors = { "2x1": "#9ed8ff", "1x1": "#e7c98a", "1x2": "#8ee0c0", "1x4": "#c9b6ff" };
+  const fanColors = {
+    "8x1": "#7fb4d8",
+    "4x1": "#9ed8ff",
+    "3x1": "#b7c0d4",
+    "2x1": "#9ed8ff",
+    "1x1": "#e7c98a",
+    "1x2": "#8ee0c0",
+    "1x3": "#a8d8c4",
+    "1x4": "#c9b6ff",
+    "1x8": "#d7c6ff",
+  };
   (chart.fans || []).forEach((fan) => {
     ctx.strokeStyle = fanColors[fan.name] || "#ddd";
-    ctx.lineWidth = fan.name === "1x1" ? 2 : 1.2;
+    ctx.lineWidth = fan.name === "1x1" ? 2 : 1;
     ctx.beginPath();
     let started = false;
     fan.points.forEach((point) => {
@@ -537,6 +564,31 @@ function drawPriceChart(chart) {
     ctx.setLineDash([]);
     ctx.fillStyle = "#c9b6ff";
     ctx.fillText(`x${item.multiple}`, x + 3, pad.top + 12);
+  });
+  ((chart.ellipse && chart.ellipse.projections) || []).forEach((item) => {
+    if (!item.date) return;
+    const barIndex = bars.findIndex((bar) => bar.time >= item.date);
+    if (barIndex < 0) return;
+    const x = xAt(barIndex);
+    ctx.strokeStyle = "rgba(142, 224, 192, 0.7)";
+    ctx.beginPath();
+    ctx.moveTo(x, pad.top);
+    ctx.lineTo(x, height - pad.bottom);
+    ctx.stroke();
+    ctx.fillStyle = "#8ee0c0";
+    ctx.fillText(`${Math.round(item.angle_deg)}°`, x + 3, pad.top + 24);
+  });
+  ((chart.vibration && chart.vibration.hits) || []).forEach((item) => {
+    const barIndex = bars.findIndex((bar) => bar.time >= item.date);
+    if (barIndex < 0) return;
+    const x = xAt(barIndex);
+    ctx.strokeStyle = "rgba(239, 141, 141, 0.55)";
+    ctx.setLineDash([1, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x, pad.top);
+    ctx.lineTo(x, height - pad.bottom);
+    ctx.stroke();
+    ctx.setLineDash([]);
   });
   ctx.fillStyle = "#b7c0d4";
   ctx.fillText(bars[0].time, pad.left, height - 12);
@@ -593,7 +645,28 @@ function renderMarketChart(chart) {
       <p>${escapeHtml(item.body)} longitude harmonic mapped onto this market's price.</p>
       <small>${escapeHtml(chart.note)}</small>
     </article>`);
-  document.getElementById("marketWindows").innerHTML = [...geometry, ...cycles, ...degrees, ...planets].join("")
+  const ellipse = ((chart.ellipse && chart.ellipse.projections) || []).map((item) => `
+    <article class="brief-card ahead">
+      <div class="brief-meta"><span>${escapeHtml(item.date || "ahead")}</span><span>Ellipse arc</span><span>${escapeHtml(item.angle_deg)}°</span></div>
+      <h3>${escapeHtml(item.arc_bars)} bars</h3>
+      <p>Arc length from the last swing. The same elapsed time is ${escapeHtml(item.bars_15m_from_4h)} bars on a 15-minute chart if the swing was measured on 4-hour bars.</p>
+      <small>${escapeHtml(chart.note)}</small>
+    </article>`);
+  const vibration = ((chart.vibration && chart.vibration.hits) || []).slice(0, 6).map((item) => `
+    <article class="brief-card">
+      <div class="brief-meta"><span>${escapeHtml(item.date)}</span><span>Mercury–Pluto vibration</span><span>${escapeHtml(item.separation)}°</span></div>
+      <h3>${escapeHtml(item.separation)}°</h3>
+      <p>Returns to the ${escapeHtml(chart.vibration.separation)}° Mercury–Pluto angle measured at the chart anchor.</p>
+      <small>${escapeHtml(chart.note)}</small>
+    </article>`);
+  const ascendant = ((chart.ascendant && chart.ascendant.milestones) || []).map((item) => `
+    <article class="brief-card">
+      <div class="brief-meta"><span>${escapeHtml(item.time)}</span><span>Ascendant</span><span>${escapeHtml(item.degrees)}°</span></div>
+      <h3>${escapeHtml(item.ascendant)}°</h3>
+      <p>Ascendant moved ${escapeHtml(item.degrees)}° from the daily-open reference in ${escapeHtml(chart.ascendant.city)}.</p>
+      <small>${escapeHtml(chart.note)}</small>
+    </article>`);
+  document.getElementById("marketWindows").innerHTML = [...geometry, ...ellipse, ...cycles, ...vibration, ...ascendant, ...degrees, ...planets].join("")
     || `<p class="note">No projection window on this chart.</p>`;
 }
 

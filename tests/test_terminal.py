@@ -151,9 +151,22 @@ def test_market_chart_carries_square_fan_and_time_marks():
     groups = markets_payload()["groups"]
     assert set(groups) == {"indices", "commodities", "fx", "crypto"}
     assert "SPY" in MARKET_GROUPS["indices"]
+    assert "US30" in MARKET_GROUPS["indices"]
+    assert "NVDA" in MARKET_GROUPS["indices"]
     assert "GOLD" in MARKET_GROUPS["commodities"]
     assert "EURUSD" in MARKET_GROUPS["fx"]
     assert "BTC" in MARKET_GROUPS["crypto"]
+    fan_names = {fan["name"] for fan in payload["fans"]}
+    assert {"8x1", "4x1", "2x1", "1x1", "1x2", "1x4", "1x8"} <= fan_names
+    assert payload["ascendant"]["milestones"]
+    assert payload["ascendant"]["reference"].startswith(payload["date"])
+    if payload["box"]:
+        assert payload["box"]["time_levels"]["8/8"]
+    if payload["geometry"]:
+        assert payload["ellipse"]["projections"]
+        assert payload["ellipse"]["projections"][0]["angle_deg"] == 90
+        assert "vibration" in payload
+        assert payload["vibration"]["pair"] == ["Mercury", "Pluto"]
 
 
 def _pivot(index: int, price: float, kind: PivotKind) -> Pivot:

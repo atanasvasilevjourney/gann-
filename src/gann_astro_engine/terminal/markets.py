@@ -3,29 +3,35 @@
 from __future__ import annotations
 
 import math
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+from gann_astro_engine.astro.ascendant import project_ascendant_milestones
 from gann_astro_engine.astro.cycles import detect_cycle_events
 from gann_astro_engine.astro.degree_price import planetary_degree_levels
 from gann_astro_engine.astro.ephemeris import longitude_table, snapshot
 from gann_astro_engine.astro.price_lines import planetary_price_lines
+from gann_astro_engine.astro.vibration import find_vibration_repeats
 from gann_astro_engine.core.pivots import detect_pivots
 from gann_astro_engine.core.scaling import compute_unit_scale, scale_factor
 from gann_astro_engine.core.types import PivotKind
 from gann_astro_engine.data.market_loader import load_ohlcv
+from gann_astro_engine.gann.ellipse import build_ellipse, convert_bars
 from gann_astro_engine.gann.gann_box import project_boxes
-from gann_astro_engine.gann.gann_fan import project_rays, ray_price
-from gann_astro_engine.gann.geometry_time import measure_swing
+from gann_astro_engine.gann.gann_fan import FAN_RATIOS, project_rays, ray_price
+from gann_astro_engine.gann.geometry_time import DEFAULT_TIME_UNIT, measure_swing
+from gann_astro_engine.terminal.data import DEMO_PROFILE
 from gann_astro_engine.gann.square_of_nine import project_price, project_price_levels
 from gann_astro_engine.gann.time_cycles import cycle_dates_in_range, project_time_cycles
 from gann_astro_engine.terminal.gann import geometry_price_unit, select_fan_anchor
 
 WATCH = "Watch point only. Confirm with price. This is not a trade call."
+_ASCENDANT_CACHE: dict[str, dict] = {}
 
 MARKET_GROUPS = {
-    "indices": ("SPY", "QQQ", "IWM", "US100", "US500"),
+    "indices": ("SPY", "QQQ", "IWM", "US100", "US500", "US30", "NVDA"),
     "commodities": ("GOLD", "SILVER"),
     "fx": ("EURUSD", "GBPUSD", "AUDUSD", "USDJPY"),
     "crypto": ("BTC", "ETH"),
@@ -117,6 +123,103 @@ def _square_rows(anchor_price: float, band_low: float, band_high: float, scale: 
     return kept[:12]
 
 
+def _session_open(symbol: str, day: date) -> datetime:
+    """Daily-open reference used for the 0° ascendant mark."""
+    group = _group_for(symbol)
+    if group == "crypto":
+        return datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
+    if group == "fx":
+        prior = day - timedelta(days=1)
+        return datetime(prior.year, prior.month, prior.day, 17, 0, tzinfo=ZoneInfo("America/New_York"))
+    return datetime(day.year, day.month, day.day, 9, 30, tzinfo=ZoneInfo("America/New_York"))
+
+
+def _stamp_from_index(frame: pd.DataFrame, index: int) -> str | None:
+    if 0 <= index < len(frame):
+        return pd.Timestamp(frame.index[index]).date().isoformat()
+    if index >= len(frame):
+        extra = index - (len(frame) - 1)
+        return (pd.Timestamp(frame.index[-1]).date() + timedelta(days=extra)).isoformat()
+    return None
+
+
+def _ascendant_block(symbol: str, day: date) -> dict:
+    reference = _session_open(symbol, day)
+    key = reference.isoformat()
+    cached = _ASCENDANT_CACHE.get(key)
+    if cached is not None:
+        return cached
+    milestones = project_ascendant_milestones(
+        reference,
+        float(DEMO_PROFILE["latitude"]),
+        float(DEMO_PROFILE["longitude"]),
+    )
+    block = {
+        "reference": reference.isoformat(),
+        "city": DEMO_PROFILE["city"],
+        "milestones": [
+            {
+                "degrees": item.degrees_from_reference,
+                "time": item.timestamp.isoformat(),
+                "ascendant": round(item.ascendant, 2),
+            }
+            for item in milestones
+        ],
+    }
+    _ASCENDANT_CACHE[key] = block
+    return block
+
+
+def _ellipse_block(frame: pd.DataFrame, start, end) -> dict | None:
+    delta_bars = abs(end.index - start.index)
+    delta_price = abs(end.price - start.price)
+    if delta_bars <= 0 or delta_price <= 0:
+        return None
+    price_unit = geometry_price_unit(start.price)
+    minor_bars = (delta_price / price_unit) * DEFAULT_TIME_UNIT
+    model = build_ellipse(float(delta_bars), float(minor_bars))
+    projections = []
+    for item in model.projections:
+        projections.append(
+            {
+                "angle_deg": item.angle_deg,
+                "arc_bars": round(item.arc_bars, 2),
+                "rounded_bars": item.rounded_bars,
+                "bars_15m_from_4h": round(convert_bars(item.arc_bars, 240, 15), 2),
+                "date": _stamp_from_index(frame, start.index + item.rounded_bars),
+            }
+        )
+    return {
+        "start_date": start.date.isoformat(),
+        "major_diameter": round(model.major_diameter, 2),
+        "minor_diameter": round(model.minor_diameter, 2),
+        "focus": round(model.focus, 2),
+        "projections": projections,
+    }
+
+
+def _vibration_block(anchor: date, start: date, end: date, table) -> dict:
+    target, hits = find_vibration_repeats(
+        "Mercury",
+        "Pluto",
+        anchor,
+        start=start,
+        end=end,
+        frame="heliocentric",
+        table=table,
+    )
+    return {
+        "pair": ["Mercury", "Pluto"],
+        "anchor": anchor.isoformat(),
+        "separation": target,
+        "hits": [
+            {"date": hit.date.isoformat(), "separation": hit.separation, "orb": hit.orb}
+            for hit in hits
+            if hit.date != anchor
+        ],
+    }
+
+
 def _group_for(symbol: str) -> str:
     upper = symbol.upper()
     for group, symbols in MARKET_GROUPS.items():
@@ -178,9 +281,7 @@ def chart_from_frame(symbol: str, frame: pd.DataFrame, when: date) -> dict:
         fan_end = len(frame) - 1
     unit = compute_unit_scale(frame, mode="swing_velocity", anchor_index=fan_index, other_index=fan_end)
     fans = []
-    for ray in project_rays(fan_index, fan_price, fan_direction, unit):
-        if ray.name not in {"2x1", "1x1", "1x2", "1x4"}:
-            continue
+    for ray in project_rays(fan_index, fan_price, fan_direction, unit, ratios=FAN_RATIOS):
         fans.append(
             {
                 "name": ray.name,
@@ -193,6 +294,7 @@ def chart_from_frame(symbol: str, frame: pd.DataFrame, when: date) -> dict:
 
     box = None
     geometry = None
+    ellipse = None
     if len(pivots) >= 2:
         start, end = pivots[-2], pivots[-1]
         grid = project_boxes(start.date, start.price, end.date, end.price, extension_cycles=1)[0]
@@ -226,12 +328,15 @@ def chart_from_frame(symbol: str, frame: pd.DataFrame, when: date) -> dict:
                 "delta_price": round(delta_price, 6),
                 "projections": projections,
             }
+            ellipse = _ellipse_block(frame, start, end)
 
     start_day = pd.Timestamp(frame.index[0]).date()
     end_day = pd.Timestamp(frame.index[-1]).date()
     cycles = []
+    vibration = {"pair": ["Mercury", "Pluto"], "anchor": anchor_date.isoformat(), "separation": None, "hits": []}
     try:
-        table = longitude_table(start_day, end_day)
+        table = longitude_table(min(start_day, anchor_date), end_day + timedelta(days=45))
+        vibration = _vibration_block(anchor_date, start_day, end_day + timedelta(days=45), table)
         for event in detect_cycle_events(table=table):
             label = CYCLE_LABELS.get(event.kind)
             if not label:
@@ -241,6 +346,12 @@ def chart_from_frame(symbol: str, frame: pd.DataFrame, when: date) -> dict:
                 cycles.append({"date": day.isoformat(), "kind": event.kind, "label": label})
     except Exception:
         cycles = []
+        vibration = {"pair": ["Mercury", "Pluto"], "anchor": anchor_date.isoformat(), "separation": None, "hits": []}
+
+    try:
+        ascendant = _ascendant_block(symbol, when)
+    except Exception:
+        ascendant = {"reference": None, "city": DEMO_PROFILE["city"], "milestones": []}
 
     gann_cycles = [
         {
@@ -302,6 +413,9 @@ def chart_from_frame(symbol: str, frame: pd.DataFrame, when: date) -> dict:
         "fans": fans,
         "box": box,
         "geometry": geometry,
+        "ellipse": ellipse,
+        "vibration": vibration,
+        "ascendant": ascendant,
         "astro_cycles": cycles,
         "gann_cycles": gann_cycles,
         "degree_price": degree_levels,
