@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gann-astro-engine"
+version = "0.2.0"
+description = "W.D. Gann and financial-astrology quantitative scanner and event-study engine"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+    "ccxt>=4.3",
+    "numpy>=1.26",
+    "pandas>=2.1",
+    "plotly>=5.20",
+    "pydantic>=2.6",
+    "pyyaml>=6.0",
+    "rich>=13.7",
+    "scipy>=1.12",
+    "skyfield>=1.49",
+    "typer>=0.12",
+    "yfinance>=0.2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+gann-astro = "gann_astro_engine.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+gann_astro_engine = ["terminal/static/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

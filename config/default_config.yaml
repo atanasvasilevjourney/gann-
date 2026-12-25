@@ -1,0 +1,38 @@
+pivots:
+  atr_period: 14
+  min_swing_atr: 3.0
+  left_bars: 5
+  right_bars: 5
+
+scaling:
+  default_mode: atr_normalized
+  planetary_degree_unit: 1.0
+
+aspects:
+  inner_orb_deg: 1.0
+  outer_orb_deg: 0.5
+
+confluence:
+  threshold: 65
+  time_points: 25
+  astro_points: 25
+  square_points: 20
+  fan_or_planet_points: 20
+  multi_pivot_bonus: 10
+  square_touch_pct: 0.35
+  fan_touch_atr: 0.35
+
+regime:
+  atr_expansion: 1.5
+
+event_study:
+  horizons: [3, 5, 10]
+  bootstrap_samples: 1000
+  random_seed: 42
+
+ephemeris:
+  kernel: de440s.bsp
+  cache_dir: .cache/skyfield
+
+market:
+  default_symbols: [QQQ, SPY, IWM, BTC/USDT]
