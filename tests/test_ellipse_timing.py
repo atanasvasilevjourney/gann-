@@ -37,8 +37,10 @@ def test_degree_price_block_mapping():
 
 
 def test_january_2022_conjunction_scan_runs():
-    events = conjunction_clusters(date(2022, 1, 3), date(2022, 1, 5), orb=2.0, min_cluster=1)
-    assert isinstance(events, list)
+    events = conjunction_clusters(date(2022, 1, 4), date(2022, 1, 4), orb=1.0, min_cluster=1)
+    details = " ".join(event.detail for event in events)
+    assert "Moon-Mercury" in details
+    assert "Moon-Saturn" in details
     oppositions = moon_mars_oppositions(date(2024, 3, 1), date(2024, 3, 31), orb=6.0)
     assert oppositions
     assert all(item.kind == "moon_mars_opposition" for item in oppositions)
