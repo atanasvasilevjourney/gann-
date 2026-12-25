@@ -1,1 +1,1 @@
-"""Event-study backtesting."""
+"""Event-study and swing-trade backtesting."""
