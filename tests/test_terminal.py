@@ -182,6 +182,35 @@ def _pivot(index: int, price: float, kind: PivotKind) -> Pivot:
     )
 
 
+def test_market_reading_lists_levels_trend_score_and_confirmation():
+    import pandas as pd
+
+    index = pd.bdate_range("2025-01-02", periods=280)
+    close = [3600 + (i % 24) * 4 - 40 + i * 0.4 for i in range(len(index))]
+    frame = pd.DataFrame(
+        {
+            "Open": close,
+            "High": [value + 8 for value in close],
+            "Low": [value - 7 for value in close],
+            "Close": close,
+            "Volume": [1000 + (i % 9) * 40 for i in range(len(index))],
+        },
+        index=index,
+    )
+    payload = chart_from_frame("GOLD", frame, date(2026, 2, 2))
+    reading = payload["reading"]
+    assert reading["trend"]["slopes_down"] + reading["trend"]["slopes_up"] >= 1
+    assert reading["upside"]
+    assert reading["downside"]
+    assert reading["upside"][0]["price"] > payload["last_close"]
+    assert reading["downside"][0]["price"] < payload["last_close"]
+    assert 0 <= reading["score"]["score"] <= 100
+    assert reading["score"]["confirmation"] in {"CONFIRMED", "UNCONFIRMED", "NOT_APPLICABLE"}
+    assert reading["windows"]
+    assert all(item["score"] <= 60 for item in reading["windows"])
+    assert "watch" in reading["note"].lower() or "confirm" in reading["note"].lower()
+
+
 def test_fan_anchor_follows_the_swing_that_still_holds():
     low = _pivot(10, 100.0, PivotKind.LOW)
     high = _pivot(40, 120.0, PivotKind.HIGH)

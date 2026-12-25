@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from math import atan2, cos, degrees, radians, sin
 from pathlib import Path
@@ -213,6 +213,15 @@ def snapshot(when: date | datetime, hour_utc: int = 0) -> dict[str, dict[str, fl
         if col.startswith("helio_") and col.endswith("_lon"):
             helio[col[6:-4]] = float(value)
     return {"geocentric": geo, "heliocentric": helio}
+
+
+def moon_distance_km(when: datetime) -> float:
+    """Geocentric Moon distance in kilometres at a timezone-aware instant."""
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    ts, eph = load_kernel()
+    t = ts.from_datetime(when.astimezone(timezone.utc))
+    return float(eph["earth"].at(t).observe(eph["moon"]).apparent().distance().km)
 
 
 def sun_longitude_on(when: date, hour_utc: int = 12) -> float:

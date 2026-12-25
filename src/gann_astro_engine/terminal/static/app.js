@@ -23,6 +23,7 @@ const state = {
   chart: null,
   marketGroup: "indices",
   marketSymbol: "SPY",
+  marketInterval: "1d",
   manual: null,
   highlight: null,
   majorOnly: true,
@@ -457,6 +458,15 @@ function drawPriceChart(chart) {
     ctx.fillStyle = "#b7c0d4";
     ctx.fillText(label, x + 3, height - pad.bottom - 6);
   });
+  const readingLevels = [...((chart.reading && chart.reading.upside) || []), ...((chart.reading && chart.reading.downside) || [])];
+  readingLevels.filter((level) => level.price >= min && level.price <= max).forEach((level) => {
+    const y = yAt(level.price);
+    ctx.strokeStyle = "rgba(231, 201, 138, 0.28)";
+    ctx.beginPath();
+    ctx.moveTo(pad.left, y);
+    ctx.lineTo(width - pad.right, y);
+    ctx.stroke();
+  });
   (chart.planetary_lines || []).filter((line) => line.price >= min && line.price <= max).forEach((line) => {
     const y = yAt(line.price);
     ctx.strokeStyle = "rgba(142, 224, 192, 0.35)";
@@ -595,9 +605,46 @@ function drawPriceChart(chart) {
   ctx.fillText(bars[bars.length - 1].time, width - pad.right - 78, height - 12);
 }
 
+function renderMarketReading(chart) {
+  const reading = chart.reading;
+  const host = document.getElementById("marketReading");
+  if (!reading) {
+    host.innerHTML = "";
+    return;
+  }
+  const digits = chart.last_close > 20 ? 2 : 4;
+  const levelList = (rows) => (rows || []).map((row) =>
+    `<li><strong>${escapeHtml(Number(row.price).toFixed(digits))}</strong> ${escapeHtml(row.label)}</li>`
+  ).join("") || "<li>No level on this side of the last close.</li>";
+  const score = reading.score || {};
+  const moon = reading.moon;
+  const windows = (reading.windows || []).slice(0, 12).map((item) =>
+    `<li>${escapeHtml(item.date)} · score ${escapeHtml(item.score)}</li>`
+  ).join("") || "<li>No forward window scored 60 in the next 30 days.</li>";
+  host.innerHTML = `
+    <article class="reading-card">
+      <h3>Market reading</h3>
+      <p>${escapeHtml(reading.trend_text || "")}</p>
+      <p>${reading.swing ? `Latest confirmed swing: ${escapeHtml(reading.swing.kind)} at ${escapeHtml(Number(reading.swing.price).toFixed(digits))} on ${escapeHtml(reading.swing.date)}.` : "No confirmed swing yet."}</p>
+      <p>Score ${escapeHtml(score.score)} · ${escapeHtml(score.confirmation || "")} on ${escapeHtml(score.date || chart.date)}. ${(score.reasons || []).map((reason) => escapeHtml(reason)).join(" · ")}</p>
+      ${moon ? `<p>${escapeHtml(moon.label)}: ${escapeHtml(moon.perigee_km)} km at ${escapeHtml(moon.perigee_time)}.</p>` : ""}
+      <small>${escapeHtml(reading.note)}</small>
+    </article>
+    <div class="reading-grid">
+      <article class="reading-card"><h3>Upside levels</h3><ul>${levelList(reading.upside)}</ul></article>
+      <article class="reading-card"><h3>Downside levels</h3><ul>${levelList(reading.downside)}</ul></article>
+    </div>
+    <article class="reading-card"><h3>Upcoming windows</h3><ul>${windows}</ul></article>`;
+}
+
 function renderMarketChart(chart) {
   state.chart = chart;
   state.marketSymbol = chart.symbol;
+  state.marketInterval = chart.interval || state.marketInterval;
+  document.querySelectorAll("#marketIntervals [data-interval]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.interval === state.marketInterval);
+  });
+  renderMarketReading(chart);
   document.getElementById("marketDate").value = chart.date;
   document.getElementById("marketTitle").textContent = `${chart.symbol} · ${Number(chart.last_close).toFixed(chart.last_close > 20 ? 2 : 4)}`;
   document.getElementById("marketNote").textContent =
@@ -760,7 +807,7 @@ async function loadMarketChart(day, symbol) {
   const group = Object.entries(state.markets.groups).find(([, symbols]) => symbols.includes(state.marketSymbol));
   if (group) state.marketGroup = group[0];
   renderMarketControls(state.markets);
-  const chart = await get(`/api/chart?symbol=${encodeURIComponent(state.marketSymbol)}&date=${day}`);
+  const chart = await get(`/api/chart?symbol=${encodeURIComponent(state.marketSymbol)}&date=${day}&interval=${encodeURIComponent(state.marketInterval)}`);
   if (requestId !== state.chartRequest) return;
   renderMarketChart(chart);
 }
@@ -827,6 +874,14 @@ async function boot() {
   document.getElementById("briefStrip").addEventListener("click", (event) => {
     const chip = event.target.closest("[data-day]");
     if (chip) loadBrief(chip.dataset.day);
+  });
+  document.getElementById("marketIntervals").addEventListener("click", (event) => {
+    const chip = event.target.closest("[data-interval]");
+    if (!chip) return;
+    state.marketInterval = chip.dataset.interval;
+    loadMarketChart(document.getElementById("marketDate").value || localDate(), state.marketSymbol).catch((error) => {
+      document.getElementById("marketNote").textContent = error.message;
+    });
   });
   document.getElementById("marketDate").addEventListener("change", (event) => {
     loadMarketChart(event.target.value, state.marketSymbol).catch((error) => {

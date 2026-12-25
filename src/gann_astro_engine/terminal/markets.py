@@ -9,15 +9,19 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from gann_astro_engine.astro.ascendant import project_ascendant_milestones
+from gann_astro_engine.astro.aspects import detect_aspects
 from gann_astro_engine.astro.cycles import detect_cycle_events
 from gann_astro_engine.astro.degree_price import planetary_degree_levels
-from gann_astro_engine.astro.ephemeris import longitude_table, snapshot
+from gann_astro_engine.astro.ephemeris import longitude_table, moon_distance_km, snapshot
 from gann_astro_engine.astro.price_lines import planetary_price_lines
 from gann_astro_engine.astro.vibration import find_vibration_repeats
+from gann_astro_engine.confluence.scorer import score_range
 from gann_astro_engine.core.pivots import detect_pivots
 from gann_astro_engine.core.scaling import compute_unit_scale, scale_factor
 from gann_astro_engine.core.types import PivotKind
 from gann_astro_engine.data.market_loader import load_ohlcv
+from gann_astro_engine.technical.calendar_pivots import calendar_pivots
+from gann_astro_engine.technical.trend import snapshot_trend
 from gann_astro_engine.gann.ellipse import build_ellipse, convert_bars
 from gann_astro_engine.gann.gann_box import project_boxes
 from gann_astro_engine.gann.gann_fan import FAN_RATIOS, project_rays, ray_price
@@ -220,6 +224,182 @@ def _vibration_block(anchor: date, start: date, end: date, table) -> dict:
     }
 
 
+READING_BODIES = (
+    "Sun",
+    "Moon",
+    "Mercury",
+    "Venus",
+    "Mars",
+    "Jupiter",
+    "Saturn",
+    "Uranus",
+    "Neptune",
+    "Pluto",
+    "MeanNode",
+)
+
+
+def _bar_stamp(index) -> str:
+    stamp = pd.Timestamp(index)
+    if stamp.hour or stamp.minute or stamp.second:
+        return stamp.isoformat()
+    return stamp.date().isoformat()
+
+
+def _nearest_levels(last_close: float, rows: list[dict], side: str, limit: int = 5) -> list[dict]:
+    if side == "up":
+        chosen = [row for row in rows if row["price"] > last_close]
+        chosen.sort(key=lambda row: row["price"])
+    else:
+        chosen = [row for row in rows if row["price"] < last_close]
+        chosen.sort(key=lambda row: row["price"], reverse=True)
+    unique: list[dict] = []
+    seen: set[float] = set()
+    for row in chosen:
+        key = round(row["price"], 4)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(row)
+        if len(unique) >= limit:
+            break
+    return unique
+
+
+def _moon_marker(day: date) -> dict:
+    start = datetime(day.year, day.month, day.day, tzinfo=timezone.utc) - timedelta(hours=18)
+    samples = []
+    cursor = start
+    end = start + timedelta(hours=60)
+    while cursor <= end:
+        samples.append((cursor, moon_distance_km(cursor)))
+        cursor += timedelta(minutes=20)
+    moment, distance = min(samples, key=lambda item: item[1])
+    near = abs((moment.date() - day).days) <= 1 and distance <= 360000
+    sample_at = moment if near else datetime(day.year, day.month, day.day, 1, 28, tzinfo=timezone.utc)
+    return {
+        "distance_km": round(moon_distance_km(sample_at)),
+        "perigee_km": round(distance),
+        "perigee_time": moment.isoformat(),
+        "near_perigee": near,
+        "label": "Near perigee" if near else "Moon distance",
+    }
+
+
+def _market_reading(symbol: str, frame: pd.DataFrame, when: date, pivots: list, last_close: float, table) -> dict:
+    trend = snapshot_trend(frame) if len(frame) >= 30 else None
+    rows: list[dict] = []
+    for pivot in pivots[-2:]:
+        for level in project_price_levels(float(pivot.price), turns=3, scale=scale_factor(float(pivot.price))):
+            rows.append(
+                {
+                    "price": round(level.price, 4),
+                    "label": f"Square of Nine {level.angle_deg:.0f}° {level.angle_class.value.lower()} from {pivot.date.isoformat()}",
+                    "source": "square_of_nine",
+                }
+            )
+    selected = select_fan_anchor(pivots, last_close)
+    if selected is not None:
+        anchor, other, direction = selected
+        other_index = int(other.index) if other is not None else len(frame) - 1
+        unit = compute_unit_scale(frame, mode="swing_velocity", anchor_index=int(anchor.index), other_index=other_index)
+        for ray in project_rays(int(anchor.index), float(anchor.price), direction, unit):
+            rows.append(
+                {
+                    "price": round(ray_price(ray, len(frame) - 1), 4),
+                    "label": f"Gann Fan {ray.name} from {anchor.date.isoformat()}",
+                    "source": "gann_fan",
+                }
+            )
+    try:
+        snap = snapshot(pd.Timestamp(frame.index[-1]).date())
+        longitudes = {body: snap["geocentric"][body] for body in READING_BODIES if body in snap["geocentric"]}
+        if "MeanNode" in snap["geocentric"]:
+            longitudes["MeanNode"] = snap["geocentric"]["MeanNode"]
+        for line in planetary_price_lines(longitudes, last_close, bracket_pct=8.0):
+            name = "Mean Node" if line.body == "MeanNode" else line.body
+            rows.append(
+                {
+                    "price": round(line.price, 4),
+                    "label": f"{name} price line",
+                    "source": "planetary_price_line",
+                }
+            )
+    except Exception:
+        pass
+    try:
+        for pivot in calendar_pivots(frame, as_of=pd.Timestamp(frame.index[-1]).date()):
+            if pivot.period == "daily":
+                rows.append({"price": round(pivot.r1, 4), "label": "Daily pivot R1", "source": "pivot"})
+                rows.append({"price": round(pivot.s1, 4), "label": "Daily pivot S1", "source": "pivot"})
+            elif pivot.period == "weekly":
+                rows.append({"price": round(pivot.r1, 4), "label": "Weekly pivot R1", "source": "pivot"})
+                rows.append({"price": round(pivot.s1, 4), "label": "Weekly pivot S1", "source": "pivot"})
+    except Exception:
+        pass
+
+    last_day = pd.Timestamp(frame.index[-1]).date()
+    score = {"date": last_day.isoformat(), "score": 0, "confirmation": "NOT_APPLICABLE", "reasons": [], "forward": False}
+    windows: list[dict] = []
+    try:
+        horizon = last_day + timedelta(days=30)
+        aspects = detect_aspects(last_day - timedelta(days=5), horizon, table=table) if table is not None else []
+        cycles = detect_cycle_events(table=table) if table is not None else []
+        scored = score_range(symbol, frame, pivots, last_day, horizon, aspects, cycles, table)
+        current = scored[0]
+        score = {
+            "date": current.date.isoformat(),
+            "score": current.score,
+            "confirmation": current.confirmation.value,
+            "reasons": current.reasons,
+            "forward": current.forward,
+        }
+        windows = [
+            {"date": item.date.isoformat(), "score": item.score, "reasons": item.reasons}
+            for item in scored[1:]
+            if item.score >= 60
+        ]
+    except Exception:
+        windows = []
+
+    try:
+        moon = _moon_marker(when)
+    except Exception:
+        moon = None
+
+    regime = None if trend is None else trend.regime.replace("_", " ")
+    trend_text = "Trend reading needs more bars."
+    if trend is not None:
+        side = "above" if trend.above_sma200 else "at or below"
+        trend_text = (
+            f"{regime.capitalize()}, {trend.slopes_down} of 6 moving averages sloping down, "
+            f"{trend.slopes_up} sloping up, {side} the 200-day average."
+        )
+    swing = None
+    if pivots:
+        latest = pivots[-1]
+        swing = {"kind": latest.kind.value, "price": round(float(latest.price), 4), "date": latest.date.isoformat()}
+    return {
+        "trend": None
+        if trend is None
+        else {
+            "regime": trend.regime,
+            "slopes_up": trend.slopes_up,
+            "slopes_down": trend.slopes_down,
+            "above_sma200": trend.above_sma200,
+            "text": trend_text,
+        },
+        "trend_text": trend_text,
+        "swing": swing,
+        "upside": _nearest_levels(last_close, rows, "up"),
+        "downside": _nearest_levels(last_close, rows, "down"),
+        "score": score,
+        "windows": windows,
+        "moon": moon,
+        "note": WATCH,
+    }
+
+
 def _group_for(symbol: str) -> str:
     upper = symbol.upper()
     for group, symbols in MARKET_GROUPS.items():
@@ -235,9 +415,10 @@ def chart_from_frame(symbol: str, frame: pd.DataFrame, when: date) -> dict:
     if frame.empty:
         raise ValueError(f"No bars for {symbol} on or before {when.isoformat()}")
 
+    intraday = len({pd.Timestamp(index).date() for index in frame.index}) < len(frame)
     bars = [
         {
-            "time": pd.Timestamp(index).date().isoformat(),
+            "time": pd.Timestamp(index).isoformat() if intraday else pd.Timestamp(index).date().isoformat(),
             "open": round(float(row.Open), 6),
             "high": round(float(row.High), 6),
             "low": round(float(row.Low), 6),
@@ -333,9 +514,10 @@ def chart_from_frame(symbol: str, frame: pd.DataFrame, when: date) -> dict:
     start_day = pd.Timestamp(frame.index[0]).date()
     end_day = pd.Timestamp(frame.index[-1]).date()
     cycles = []
+    table = None
     vibration = {"pair": ["Mercury", "Pluto"], "anchor": anchor_date.isoformat(), "separation": None, "hits": []}
     try:
-        table = longitude_table(min(start_day, anchor_date), end_day + timedelta(days=45))
+        table = longitude_table(min(start_day, anchor_date), max(end_day, when) + timedelta(days=45))
         vibration = _vibration_block(anchor_date, start_day, end_day + timedelta(days=45), table)
         for event in detect_cycle_events(table=table):
             label = CYCLE_LABELS.get(event.kind)
@@ -420,11 +602,23 @@ def chart_from_frame(symbol: str, frame: pd.DataFrame, when: date) -> dict:
         "gann_cycles": gann_cycles,
         "degree_price": degree_levels,
         "planetary_lines": planet_lines,
+        "reading": _market_reading(symbol, frame, when, pivots, last_close, table),
         "note": WATCH,
     }
 
 
-def chart_payload(symbol: str, when: date | None = None, lookback_days: int = 220) -> dict:
+def chart_payload(
+    symbol: str,
+    when: date | None = None,
+    lookback_days: int = 220,
+    interval: str = "1d",
+) -> dict:
     when = when or date.today()
-    frame = load_ohlcv(symbol, start=when - timedelta(days=lookback_days), end=when, interval="1d")
-    return chart_from_frame(symbol, frame, when)
+    interval = "15m" if interval in {"15m", "15M"} else "1d"
+    history_days = 5 if interval == "15m" else max(lookback_days, 560)
+    frame = load_ohlcv(symbol, start=when - timedelta(days=history_days), end=when, interval=interval)
+    payload = chart_from_frame(symbol, frame, when)
+    payload["interval"] = interval
+    if interval == "1d" and len(payload["bars"]) > lookback_days:
+        payload["bars"] = payload["bars"][-lookback_days:]
+    return payload

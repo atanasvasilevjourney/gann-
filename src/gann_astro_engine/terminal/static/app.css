@@ -413,6 +413,13 @@ input[type="date"] {
   font: 14px Outfit, sans-serif;
   color-scheme: dark;
 }
+.reading-panel { display: grid; gap: 12px; margin: 8px 0 16px; }
+.reading-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.reading-card { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+.reading-card h3 { margin: 0 0 8px; font-size: 15px; }
+.reading-card p, .reading-card li { color: var(--muted); margin: 0 0 6px; }
+.reading-card ul { margin: 0; padding-left: 18px; }
+@media (max-width: 800px) { .reading-grid { grid-template-columns: 1fr; } }
 .gann-table { display: grid; gap: 8px; margin-bottom: 18px; }
 .gann-row {
   display: grid;

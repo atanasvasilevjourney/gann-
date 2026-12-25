@@ -101,7 +101,13 @@ class TerminalHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/chart":
             try:
-                self._send(chart_payload(query.get("symbol", ["SPY"])[0], day))
+                self._send(
+                    chart_payload(
+                        query.get("symbol", ["SPY"])[0],
+                        day,
+                        interval=query.get("interval", ["1d"])[0],
+                    )
+                )
             except ValueError as error:
                 self.send_error(400, str(error))
             except Exception as error:
