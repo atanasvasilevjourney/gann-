@@ -127,6 +127,28 @@ def detect_cycle_events(table: pd.DataFrame | None = None, start=None, end=None)
     events.extend(detect_ingresses(table, "geocentric"))
     events.extend(lunations)
     events.extend(detect_eclipses(table, lunations))
+    start_day = table.index[0].date()
+    end_day = table.index[-1].date()
+    from gann_astro_engine.astro.timing import moon_conjunctions, moon_mars_oppositions
+
+    for hit in moon_conjunctions(start_day, end_day, orb=1.0):
+        events.append(
+            CycleEvent(
+                timestamp=datetime(hit.date.year, hit.date.month, hit.date.day, tzinfo=timezone.utc),
+                kind="moon_conjunction",
+                body="Moon",
+                detail=hit.detail,
+            )
+        )
+    for hit in moon_mars_oppositions(start_day, end_day, orb=2.0):
+        events.append(
+            CycleEvent(
+                timestamp=datetime(hit.date.year, hit.date.month, hit.date.day, tzinfo=timezone.utc),
+                kind="moon_mars_opposition",
+                body="Moon",
+                detail=hit.detail,
+            )
+        )
     return sorted(events, key=lambda event: event.timestamp)
 
 

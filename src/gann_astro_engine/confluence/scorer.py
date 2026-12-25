@@ -80,6 +80,7 @@ def score_day(
         for c in day_cycles
         if c.kind.startswith("station")
         or "eclipse" in c.kind
+        or c.kind in {"moon_conjunction", "moon_mars_opposition"}
         or (c.kind == "ingress" and c.body in outer_bodies)
     ]
     if outer_aspects or major_cycles or len(exact_aspects) >= 2:

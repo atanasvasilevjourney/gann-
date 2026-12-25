@@ -8,8 +8,9 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from gann_astro_engine.astro.degree_price import planetary_degree_levels
-from gann_astro_engine.astro.ephemeris import snapshot
 from gann_astro_engine.astro.timing import conjunction_clusters, moon_mars_oppositions
+from gann_astro_engine.confluence.regime_filter import confirm_bar
+from gann_astro_engine.core.types import ConfirmationStatus
 from gann_astro_engine.data.market_loader import load_ohlcv
 
 DEFAULT_SYMBOLS = ("US100", "US500", "GOLD", "EURUSD", "GBPUSD", "AUDUSD", "USDCAD")
@@ -23,6 +24,7 @@ class Alert:
     message: str
     price: float | None = None
     level: float | None = None
+    confirmation: str = "NOT_APPLICABLE"
 
 
 def _near_level(price: float, level: float, tolerance_pct: float) -> bool:
@@ -71,18 +73,22 @@ def build_alerts(
             continue
         last_price = float(df["Close"].iloc[-1])
         last_time = df.index[-1].isoformat()
+        status, confirm_reasons = confirm_bar(df, len(df) - 1)
+        confirmation = status.value if isinstance(status, ConfirmationStatus) else str(status)
         levels = planetary_degree_levels(as_of, last_price, frame="geocentric")
         touched = [level for level in levels if _near_level(last_price, level.price, level_tolerance_pct)]
         if touched:
             for level in touched[:6]:
+                suffix = "confirmed: " + "; ".join(confirm_reasons) if confirm_reasons else "unconfirmed: wait for price reaction"
                 alerts.append(
                     Alert(
                         symbol=symbol,
                         when=last_time,
                         kind="degree_price_touch",
-                        message=f"{level.body} {level.longitude:.2f}° maps to {level.price:.4f}",
+                        message=f"{level.body} {level.longitude:.2f}° maps to {level.price:.4f}; {suffix}",
                         price=last_price,
                         level=level.price,
+                        confirmation=confirmation,
                     )
                 )
         else:

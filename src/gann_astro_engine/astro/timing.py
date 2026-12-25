@@ -50,8 +50,9 @@ def conjunction_clusters(
     return events
 
 
-def moon_conjunctions(start: date, end: date, orb: float = 1.0, step_hours: int = 1) -> list[TimingEvent]:
-    """Scan hourly so a Moon conjunction is not missed between daily snapshots."""
+def _hourly_moon_separations(start: date, end: date) -> list[tuple[datetime, dict[str, float]]]:
+    """Return hourly Moon separations to the other geocentric bodies."""
+    import numpy as np
     from skyfield.framelib import ecliptic_frame
 
     ts, eph = load_kernel()
@@ -67,29 +68,43 @@ def moon_conjunctions(start: date, end: date, orb: float = 1.0, step_hours: int 
         "Neptune": "neptune barycenter",
         "Pluto": "pluto barycenter",
     }
-
-    def _lon(key: str, t) -> float:
-        apparent = earth.at(t).observe(eph[key]).apparent()
-        _, lon, _ = apparent.frame_latlon(ecliptic_frame)
-        return float(lon.degrees) % 360.0
-
-    hits: dict[tuple[date, str], TimingEvent] = {}
+    stamps: list[datetime] = []
     cursor = datetime(start.year, start.month, start.day, tzinfo=timezone.utc)
     stop = datetime(end.year, end.month, end.day, tzinfo=timezone.utc) + timedelta(days=1)
     while cursor < stop:
-        t = ts.from_datetime(cursor)
-        moon = _lon("moon", t)
-        for name, key in bodies.items():
-            sep = angular_separation(moon, _lon(key, t))
+        stamps.append(cursor)
+        cursor += timedelta(hours=1)
+
+    t = ts.from_datetimes(stamps)
+    moon = earth.at(t).observe(eph["moon"]).apparent().frame_latlon(ecliptic_frame)[1].degrees % 360.0
+    series: list[tuple[datetime, dict[str, float]]] = []
+    body_lons = {}
+    for name, key in bodies.items():
+        body_lons[name] = earth.at(t).observe(eph[key]).apparent().frame_latlon(ecliptic_frame)[1].degrees % 360.0
+
+    for i, stamp in enumerate(stamps):
+        seps = {}
+        moon_lon = float(np.asarray(moon)[i])
+        for name, lons in body_lons.items():
+            seps[name] = angular_separation(moon_lon, float(np.asarray(lons)[i]))
+        series.append((stamp, seps))
+    return series
+
+
+def moon_conjunctions(start: date, end: date, orb: float = 1.0, step_hours: int = 1) -> list[TimingEvent]:
+    """Scan hourly so a Moon conjunction is not missed between daily snapshots."""
+    del step_hours
+    hits: dict[tuple[date, str], TimingEvent] = {}
+    for stamp, seps in _hourly_moon_separations(start, end):
+        for name, sep in seps.items():
             if sep <= orb:
                 pair = f"Moon-{name}"
-                hits[(cursor.date(), pair)] = TimingEvent(
-                    date=cursor.date(),
-                    kind="conjunction",
+                hits[(stamp.date(), pair)] = TimingEvent(
+                    date=stamp.date(),
+                    kind="moon_conjunction",
                     detail=pair,
                     bodies=("Moon", name),
                 )
-        cursor += timedelta(hours=step_hours)
     return list(hits.values())
 
 
@@ -98,35 +113,19 @@ def moon_mars_oppositions(
     end: date,
     orb: float = 6.0,
 ) -> list[TimingEvent]:
-    table = longitude_table(start, end)
-    events: list[TimingEvent] = []
-    prev_sep = None
-    best: tuple[date, float] | None = None
-    for ts, row in table.iterrows():
-        sep = angular_separation(float(row["geo_Moon_lon"]), float(row["geo_Mars_lon"]))
-        delta = abs(sep - 180.0)
-        day = ts.date()
+    best_by_day: dict[date, float] = {}
+    for stamp, seps in _hourly_moon_separations(start, end):
+        delta = abs(seps["Mars"] - 180.0)
         if delta <= orb:
-            if best is None or delta < best[1]:
-                best = (day, delta)
-        elif best is not None:
-            events.append(
-                TimingEvent(
-                    date=best[0],
-                    kind="moon_mars_opposition",
-                    detail=f"orb {best[1]:.2f}°",
-                    bodies=("Moon", "Mars"),
-                )
-            )
-            best = None
-        prev_sep = sep
-    if best is not None:
-        events.append(
-            TimingEvent(
-                date=best[0],
-                kind="moon_mars_opposition",
-                detail=f"orb {best[1]:.2f}°",
-                bodies=("Moon", "Mars"),
-            )
+            day = stamp.date()
+            if day not in best_by_day or delta < best_by_day[day]:
+                best_by_day[day] = delta
+    return [
+        TimingEvent(
+            date=day,
+            kind="moon_mars_opposition",
+            detail=f"orb {orb_value:.2f}°",
+            bodies=("Moon", "Mars"),
         )
-    return events
+        for day, orb_value in sorted(best_by_day.items())
+    ]

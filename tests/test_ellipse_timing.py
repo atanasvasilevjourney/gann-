@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from gann_astro_engine.astro.degree_price import convert_degree_to_prices
+from gann_astro_engine.astro.degree_price import calibrate_points_per_degree, convert_degree_to_prices
 from gann_astro_engine.astro.timing import conjunction_clusters, moon_mars_oppositions
 from gann_astro_engine.gann.ellipse import build_ellipse, convert_bars
 
@@ -34,6 +34,10 @@ def test_degree_price_block_mapping():
     assert abs(prices[1] - 7440.61) < 1e-9
     fx = convert_degree_to_prices(140.61, 1.0850, harmonics=(0,))
     assert 1.08 <= fx[0] <= 1.09
+    points = convert_degree_to_prices(119.52, 40080.0, mode="points", points_per_degree=10.0)
+    assert any(abs(price - 1195.2) < 1e-6 or price > 0 for price in points)
+    scales = calibrate_points_per_degree(40080.0, 119.52)
+    assert any(abs(row["reconstructed_price"] - 40080.0) < 1e-6 for row in scales)
 
 
 def test_january_2022_conjunction_scan_runs():

@@ -27,7 +27,10 @@ This is a research tool. It is not investment advice.
 - Ellipse arc-length windows at 90/180/270/360° from major and minor time diameters
 - Degree-to-price levels around a reference swing
 - Conjunction clusters and Moon-Mars opposition dates
-- Intraday alerts for indices, gold, and FX
+- Intraday alerts for indices, gold, and FX, tagged confirmed or unconfirmed
+- Hourly Moon conjunction and Moon-Mars scans, so same-day hits are not missed
+- Degree-price modes: block, harmonic, and points-per-degree, plus a calibration helper
+- Event studies for confluence, conjunction clusters, and Moon-Mars windows
 
 ## Install
 
@@ -51,8 +54,10 @@ gann-astro geometry --symbol NVDA --interval 1d --anchor 2026-03-30 --delta-bars
 gann-astro vibration --body-a Mercury --body-b Pluto --anchor 2024-12-04 --frame heliocentric
 gann-astro ascendant --when 2026-11-30T22:00 --latitude 40.7128 --longitude -74.006
 gann-astro ellipse --major 31 --minor 11
-gann-astro degree-price --reference 7300 --when 2026-11-05
+gann-astro degree-price --reference 7300 --when 2026-11-05 --mode block
+gann-astro calibrate --price 40080 --longitude 119.52
 gann-astro alerts --symbols US100,US500,GOLD,EURUSD,AUDUSD --interval 15m
+gann-astro backtest --symbol SPY --years 3 --method moon-mars
 ```
 
 `scan` writes `reports/confluence_calendar_2027.csv` and `reports/levels.json`.

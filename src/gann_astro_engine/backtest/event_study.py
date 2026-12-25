@@ -150,3 +150,29 @@ def run_event_study(
         )
 
     return EventStudyReport(symbol=symbol, threshold=threshold, horizons=results)
+
+
+def run_event_study_on_dates(
+    symbol: str,
+    df: pd.DataFrame,
+    event_dates: list,
+    pivots: list[Pivot],
+    horizons: tuple[int, ...] = (3, 5, 10),
+    bootstrap_samples: int = 1000,
+    seed: int = 42,
+) -> EventStudyReport:
+    """Run the same forward-volatility study on an explicit list of timing dates."""
+    events = [
+        ConfluenceEvent(date=day, symbol=symbol, score=100)
+        for day in event_dates
+    ]
+    return run_event_study(
+        symbol,
+        df,
+        events,
+        pivots,
+        threshold=100,
+        horizons=horizons,
+        bootstrap_samples=bootstrap_samples,
+        seed=seed,
+    )

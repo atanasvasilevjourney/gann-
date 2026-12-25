@@ -150,27 +150,44 @@ def backtest(
     symbol: str = typer.Option("SPY", help="Symbol"),
     years: int = typer.Option(10, help="Lookback years"),
     threshold: int = typer.Option(65, help="Confluence score threshold"),
+    method: str = typer.Option("confluence", help="confluence, conjunction, or moon-mars"),
 ) -> None:
     """Run a historical volatility and turning-point event study."""
-    cfg = load_config()
+    from gann_astro_engine.astro.timing import conjunction_clusters, moon_mars_oppositions
+    from gann_astro_engine.backtest.event_study import run_event_study_on_dates
+
     end = date.today()
     start = date(end.year - years, end.month, end.day)
     df = load_ohlcv(symbol, start=start, end=end)
     pivots = detect_pivots(df)
-    table = longitude_table(start, end)
-    aspect_cfg = cfg.get("aspects", {})
-    aspects = detect_aspects(
-        start,
-        end,
-        inner_orb=float(aspect_cfg.get("inner_orb_deg", 1.0)),
-        outer_orb=float(aspect_cfg.get("outer_orb_deg", 0.5)),
-        table=table,
-    )
-    cycles = detect_cycle_events(table=table)
-    events = score_range(symbol, df, pivots, start, end, aspects, cycles, table)
-    report = run_event_study(symbol, df, events, pivots, threshold=threshold)
 
-    out = Table(title=f"Event study {symbol}  threshold={threshold}")
+    if method == "conjunction":
+        dates = [event.date for event in conjunction_clusters(start, end, orb=1.0, min_cluster=2)]
+        report = run_event_study_on_dates(symbol, df, dates, pivots)
+        title = f"Event study {symbol}  method=conjunction"
+    elif method == "moon-mars":
+        dates = [event.date for event in moon_mars_oppositions(start, end, orb=2.0)]
+        report = run_event_study_on_dates(symbol, df, dates, pivots)
+        title = f"Event study {symbol}  method=moon-mars"
+    elif method == "confluence":
+        cfg = load_config()
+        table = longitude_table(start, end)
+        aspect_cfg = cfg.get("aspects", {})
+        aspects = detect_aspects(
+            start,
+            end,
+            inner_orb=float(aspect_cfg.get("inner_orb_deg", 1.0)),
+            outer_orb=float(aspect_cfg.get("outer_orb_deg", 0.5)),
+            table=table,
+        )
+        cycles = detect_cycle_events(table=table)
+        events = score_range(symbol, df, pivots, start, end, aspects, cycles, table)
+        report = run_event_study(symbol, df, events, pivots, threshold=threshold)
+        title = f"Event study {symbol}  threshold={threshold}"
+    else:
+        raise typer.BadParameter("method must be confluence, conjunction, or moon-mars")
+
+    out = Table(title=title)
     out.add_column("Horizon")
     out.add_column("N events")
     out.add_column("Event |r|")
@@ -332,10 +349,19 @@ def degree_price(
     when: str | None = typer.Option(None, help="Date YYYY-MM-DD"),
     frame: str = typer.Option("geocentric", help="geocentric or heliocentric"),
     modulus: float | None = typer.Option(None, help="Price block size; default scales with the reference"),
+    mode: str = typer.Option("block", help="block, harmonic, or points"),
+    points_per_degree: float = typer.Option(1.0, help="Scale used by --mode points"),
 ) -> None:
     """Map planetary degrees onto price levels around a reference swing."""
     day = _parse_date(when) if when else date.today()
-    levels = planetary_degree_levels(day, reference, frame=frame, modulus=modulus)
+    levels = planetary_degree_levels(
+        day,
+        reference,
+        frame=frame,
+        modulus=modulus,
+        mode=mode,
+        points_per_degree=points_per_degree,
+    )
     table = Table(title=f"Degree-price levels {day}  ref {reference}")
     table.add_column("Body")
     table.add_column("Longitude")
@@ -343,6 +369,25 @@ def degree_price(
     for level in levels:
         table.add_row(level.body, f"{level.longitude:.2f}°", f"{level.price:.4f}")
     console.print(table)
+
+
+@app.command()
+def calibrate(
+    price: float = typer.Option(..., help="Observed price level"),
+    longitude: float = typer.Option(..., help="Planetary longitude in degrees"),
+) -> None:
+    """Show candidate points-per-degree scales for an observed price and longitude."""
+    from gann_astro_engine.astro.degree_price import calibrate_points_per_degree
+
+    rows = calibrate_points_per_degree(price, longitude)
+    table = Table(title="Degree-price scale candidates")
+    table.add_column("Harmonic k")
+    table.add_column("Points / degree")
+    table.add_column("Reconstructed")
+    for row in rows:
+        table.add_row(str(row["harmonic"]), f"{row['points_per_degree']:.4f}", f"{row['reconstructed_price']:.4f}")
+    console.print(table)
+    console.print("A candidate scale is a hypothesis. Check it on later dates before using it.")
 
 
 @app.command()
